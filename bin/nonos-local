@@ -1,0 +1,36 @@
+#!/bin/bash
+# nonos-local: start, stop and check the dashboard.
+#
+#   nonos-local            start the dashboard and open it in the browser
+#   nonos-local stop       stop the dashboard and the loaded model
+#   nonos-local status     what is running, RAM, Tor
+#   nonos-local test       run the safety tests
+set -euo pipefail
+REPO="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+export NONOS_LOCAL_HOME="${NONOS_LOCAL_HOME:-$HOME/local-ai}"
+PORT="${NONOS_LOCAL_PORT:-7777}"
+PY="$NONOS_LOCAL_HOME/venv/bin/python"
+PIDFILE="$NONOS_LOCAL_HOME/.dashboard.pid"
+URL="http://127.0.0.1:$PORT/"
+
+up() { curl -sf "$URL/api/status" >/dev/null 2>&1; }
+
+case "${1:-start}" in
+  start)
+    if up; then echo "already running: $URL"; open "$URL"; exit 0; fi
+    [ -x "$PY" ] || { echo "not installed: run scripts/install.sh first"; exit 1; }
+    nohup "$PY" -I "$REPO/server/nonos_local.py" >> "$NONOS_LOCAL_HOME/dashboard.log" 2>&1 &
+    echo $! > "$PIDFILE"
+    for _ in $(seq 1 30); do up && break; sleep 0.3; done
+    up || { echo "did not start; see $NONOS_LOCAL_HOME/dashboard.log"; exit 1; }
+    echo "NØNOS LOCAL: $URL"
+    open "$URL" ;;
+  stop)
+    if [ -f "$PIDFILE" ] && kill "$(cat "$PIDFILE")" 2>/dev/null; then rm -f "$PIDFILE"; echo "stopped"
+    else pkill -f "$REPO/server/nonos_local.py" && echo "stopped" || echo "not running"; fi ;;
+  status)
+    if up; then curl -s "$URL/api/status" | "$PY" -m json.tool; else echo "not running"; fi ;;
+  test)
+    cd "$REPO" && python3 -m unittest discover -s tests -v ;;
+  *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' ;;
+esac

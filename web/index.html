@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NØNOS LOCAL</title>
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="scan"></div>
+<aside id="side">
+  <div class="brand"><img src="logo.svg" alt=""><div><b>NØNOS</b><span>LOCAL // OFFLINE AI</span></div></div>
+
+  <section>
+    <h3>// MODEL</h3>
+    <div id="models"></div>
+    <button id="unload" class="ghost">unload</button>
+  </section>
+
+  <section>
+    <h3>// SYSTEM</h3>
+    <div class="meter"><label>RAM</label><div class="bar"><i id="ramBar"></i></div><span id="ramTxt">--</span></div>
+    <div class="kv"><span>model RSS</span><b id="rss">--</b></div>
+    <div class="kv"><span>last speed</span><b id="toks">--</b></div>
+    <div class="kv"><span>backend</span><b id="state">--</b></div>
+  </section>
+
+  <section>
+    <h3>// TOR</h3>
+    <label class="switch"><input type="checkbox" id="torOn"><span></span> route web + agent through Tor</label>
+    <div class="kv"><span>daemon</span><b id="torRun">--</b></div>
+    <div class="kv"><span>exit IP</span><b id="torIp">--</b></div>
+    <button id="torCheck" class="ghost">check exit</button>
+  </section>
+
+  <section class="foot">
+    <div class="kv"><span>sandbox</span><b id="sandbox" class="mono">--</b></div>
+    <p>Listens on 127.0.0.1 only. No accounts, no telemetry.</p>
+  </section>
+</aside>
+
+<main>
+  <nav id="tabs">
+    <button data-tab="chat" class="on">CHAT</button>
+    <button data-tab="council">COUNCIL</button>
+    <button data-tab="agent">AGENT</button>
+    <div class="grow"></div>
+    <button id="newChat" class="ghost">new chat</button>
+  </nav>
+
+  <div id="tab-chat" class="tab on">
+    <div id="log" class="log"></div>
+    <form id="chatForm" class="composer">
+      <textarea id="chatIn" rows="3" placeholder="Ask anything. Enter sends, Shift+Enter breaks the line."></textarea>
+      <div class="row"><span id="chatStatus" class="dim"></span><div class="grow"></div><button type="button" id="chatStop" class="ghost" hidden>stop</button><button>SEND</button></div>
+    </form>
+  </div>
+
+  <div id="tab-council" class="tab">
+    <p class="help">The fast uncensored model writes a draft. The strong model checks it and writes the final answer. One model leaves memory before the next loads, so expect a pause between the two.</p>
+    <div class="cols">
+      <div><h4>DRAFT · <span id="cDrafterName">deepseek</span></h4><div id="cDraft" class="pane"></div></div>
+      <div><h4>FINAL · <span id="cJudgeName">qwen4</span></h4><div id="cFinal" class="pane"></div></div>
+    </div>
+    <form id="councilForm" class="composer">
+      <textarea id="councilIn" rows="3" placeholder="Question for the council"></textarea>
+      <div class="row">
+        <label>drafter <select id="cDrafter"></select></label>
+        <label>judge <select id="cJudge"></select></label>
+        <span id="councilStatus" class="dim"></span><div class="grow"></div><button>RUN</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="tab-agent" class="tab">
+    <p class="help">The agent works in the sandbox folder only. It can list, read and write files, search, run commands, and fetch web pages through Tor. With approval on, every command, write and fetch waits for your click. Protected: sudo, disk and boot tools, keys, ~/.ssh, browser data, plus NONOS_LOCAL_PROTECT.</p>
+    <div id="agentLog" class="log term"></div>
+    <form id="agentForm" class="composer">
+      <textarea id="agentIn" rows="3" placeholder="Task, e.g. create a Rust crate that parses ELF headers and test it"></textarea>
+      <div class="row">
+        <label>model <select id="aModel"></select></label>
+        <label class="switch"><input type="checkbox" id="aAuto"><span></span> run without asking</label>
+        <span id="agentStatus" class="dim"></span><div class="grow"></div>
+        <button type="button" id="agentKill" class="danger" hidden>KILL</button><button>START</button>
+      </div>
+    </form>
+  </div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

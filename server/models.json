@@ -1,0 +1,32 @@
+{
+  "qwen4": {
+    "label": "Qwen4 35B-A3B",
+    "note": "LookAtMyQuant 14.7 GB. The strongest model that fits in 24 GB.",
+    "kind": "lamq",
+    "path": "models/qwen4-35b-lamq-14.7gb",
+    "ram_gb": 16.2,
+    "tok_s": 24,
+    "uncensored": false,
+    "roles": ["think", "code", "review"]
+  },
+  "deepseek": {
+    "label": "DeepSeek 9B Uncensored",
+    "note": "DeepSeek-V4-Pro distilled into Qwen3.5 9B, heretic uncensored, Q6_K.",
+    "kind": "llama",
+    "path": "models/deepseek-distill-9b-uncensored",
+    "ram_gb": 8.0,
+    "tok_s": 17,
+    "uncensored": true,
+    "roles": ["fast", "draft", "uncensored"]
+  },
+  "qwen27": {
+    "label": "Qwen3.8 27B Abliterated",
+    "note": "Dense 27B, MLX MXFP4, uncensored. Slower, steady.",
+    "kind": "mlx",
+    "path": "models/qwen38-27b-abliterated-mlx",
+    "ram_gb": 14.7,
+    "tok_s": 9,
+    "uncensored": true,
+    "roles": ["uncensored", "think"]
+  }
+}
