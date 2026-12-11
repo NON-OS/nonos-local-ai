@@ -1,4 +1,11 @@
-<p align="center"><img src="assets/banner.svg" alt="NØNOS LOCAL" width="100%"></p>
+<p align="center"><img src="assets/banner.png" alt="NØNOS LOCAL" width="100%"></p>
+
+<p align="center">
+<a href="https://github.com/NON-OS/nonos-local-ai/actions/workflows/ci.yml"><img src="https://github.com/NON-OS/nonos-local-ai/actions/workflows/ci.yml/badge.svg" alt="ci"></a>
+<a href="formal/"><img src="https://img.shields.io/badge/safety%20rules-proved%20in%20Lean%204-000?labelColor=ff4fc8" alt="proved in Lean 4"></a>
+<a href="https://github.com/NON-OS/nonos-local-ai/releases/latest"><img src="https://img.shields.io/github/v/release/NON-OS/nonos-local-ai?color=000&labelColor=ff4fc8" alt="release"></a>
+<img src="https://img.shields.io/badge/runs%20on-127.0.0.1-000?labelColor=ff4fc8" alt="127.0.0.1 only">
+</p>
 
 <p align="center">
 <b>Your own AI, on your own Mac, answering to nobody.</b><br>
@@ -23,6 +30,22 @@ Most "run AI locally" guides stop at a chat window. This one goes further:
 - **Safety rules proved in Lean 4.** The folder lock, the approval rules and the network rule are proved, and 6,301 generated cases check the Python agrees with the proofs.
 - **Tor** for the parts that go online, with a live check that your exit really is Tor.
 - **No accounts, no telemetry, no CDNs.** The dashboard is plain Python and one page of JavaScript. You can read all of it in an evening.
+
+## Proved in Lean 4
+
+The rules that keep the agent safe are written down and proved in [formal/](formal/), in plain Lean 4 with no `sorry` and an axiom audit in the build:
+
+| Rule | Theorems |
+|---|---|
+| A path the agent may touch stays inside its folder, never in `~/.ssh`, keychains or other protected places, never a `.key`, `.pem` or `.seed` file, and `..` cannot climb out | `allowed_inside_root`, `allowed_not_protected`, `allowed_not_secret`, `dotdot_cannot_escape`, `string_prefix_trick_refused` |
+| Once a task has read untrusted content, every command and edit needs your approval, whatever the auto setting | `taint_monotone`, `after_taint_mutating_needs_approval`, `manual_mode_needs_approval` |
+| Agent commands can reach nothing on the network, or only the local Tor port | `off_empty`, `tor_singleton`, `non_loopback_never_allowed` |
+
+A proof about a model is only as good as the model, so `tests/test_formal_diff.py` runs 6,301 generated cases (real symlinks, `..`, unicode, case tricks, random traces) through both the Lean model and the Python, and fails on any disagreement. CI does both on every push. [formal/README.md](formal/README.md) lists what is still trusted rather than proved.
+
+```bash
+cd formal && lake build && lake exe check
+```
 
 ## The numbers
 
