@@ -14,10 +14,13 @@ Everything listens on <code>127.0.0.1</code>. Web traffic goes out through Tor.
 
 Most "run AI locally" guides stop at a chat window. This one goes further:
 
-- **Three models**, each picked for a job, all measured on a 24 GB MacBook Air M5.
-- **A dashboard** in your browser: chat, live RAM and speed, model switching, Tor status.
+- **Two uncensored models**, measured on a 24 GB MacBook Air M5: a 35B for real work and a 9B for quick answers.
+- **A dashboard** in your browser in the NØNOS print style, with four themes: rosa, white, dark and black. Chat, live RAM and speed, model switching, Tor status.
+- **First-run setup** that reads your Mac (chip, memory, free disk) and downloads only the models that fit, from 8 GB to 128 GB.
 - **Council mode.** A fast uncensored model writes a draft, a stronger model checks it and writes the final answer.
-- **An agent** that reads, writes, builds and tests inside one folder. The macOS kernel sandbox stops it from touching anything else.
+- **An agent** that reads, edits, runs the tests and fixes what breaks, inside one folder you pick. The macOS kernel stops it from touching anything else, its commands get no internet unless you allow Tor, and one click undoes every change.
+- **Prompt-injection defenses**: taint tracking, secret masking, an exfiltration guard on web fetches, and a poisoned-repo attack suite.
+- **Safety rules proved in Lean 4.** The folder lock, the approval rules and the network rule are proved, and 6,301 generated cases check the Python agrees with the proofs.
 - **Tor** for the parts that go online, with a live check that your exit really is Tor.
 - **No accounts, no telemetry, no CDNs.** The dashboard is plain Python and one page of JavaScript. You can read all of it in an evening.
 
@@ -27,9 +30,10 @@ Measured on a MacBook Air M5, 24 GB, macOS 26.6. Speed is generated tokens per s
 
 | Model | Size in RAM | Speed | Uncensored | Good at |
 |---|---:|---:|:---:|---|
-| **Qwen4 35B-A3B** (LookAtMyQuant 14.7 GB) | 16.2 GB | **24 tok/s** | no | reasoning, code, long answers |
-| **DeepSeek V4 Pro → Qwen3.5 9B** (heretic, Q6_K) | ~8 GB | **17 tok/s** | yes | fast answers, drafts, anything |
-| **Qwen3.8 27B** (abliterated, MLX MXFP4) | 14.7 GB | 9 tok/s | yes | steady uncensored reasoning |
+| **Qwen4 35B-A3B Uncensored** (AtomicChat IQ2_XS + MTP) | 12.4 GB | **40 to 47 tok/s** | yes | the agent, code, reasoning |
+| **DeepSeek V4 Pro → Qwen3.5 9B** (heretic, Q6_K) | ~8 GB | **17 tok/s** | yes | fast answers, council drafts |
+
+The 35B keeps its 11.5 GB lookup table on the SSD and reads only the rows it needs, so it fits in 24 GB. Qwen4's own multi-token prediction heads draft two tokens ahead, which took it from 37.9 to 47.1 tok/s in our runs.
 
 For scale: you read at about 5 words a second. Cloud models stream at 40 to 80. Groq and Cerebras chips do 500 and up.
 
@@ -39,9 +43,8 @@ For scale: you read at about 5 words a second. Cloud models stream at 40 to 80. 
 flowchart LR
     B[Browser<br/>127.0.0.1:7777] -->|chat, council, agent| D[nonos_local.py<br/>dashboard]
     D -->|one model at a time| M{Model backend<br/>127.0.0.1:8801}
-    M --> Q[lamq serve<br/>Qwen4 35B]
+    M --> Q[llama-server + MTP<br/>Qwen4 35B Uncensored]
     M --> L[llama-server<br/>DeepSeek 9B]
-    M --> X[mlx_lm.server<br/>Qwen3.8 27B]
     D -->|tools| A[Agent sandbox<br/>~/local-ai/workspace]
     A -.->|sandbox-exec<br/>kernel jail| K[(macOS kernel)]
     D -->|web_fetch, Tor check| T[Tor<br/>127.0.0.1:9050] --> I((Internet))
@@ -51,19 +54,19 @@ flowchart LR
 
 ## Install
 
-You need an Apple Silicon Mac, [Homebrew](https://brew.sh), and about 45 GB free.
+You need an Apple Silicon Mac on macOS 14 or later and [Homebrew](https://brew.sh). Disk depends on what fits your Mac: about 3 GB on an 8 GB Mac, 32 GB on a 24 GB one.
 
 ```bash
 git clone https://github.com/NON-OS/nonos-local-ai.git
 cd nonos-local-ai
 scripts/install.sh        # runtimes, Tor, safety tests
-scripts/get-models.sh     # about 41 GB of weights
+scripts/setup.sh          # reads your Mac, shows what fits, downloads on your yes
 nonos-local               # opens http://127.0.0.1:7777
 ```
 
 `install.sh` installs Python 3.12, llama.cpp and Tor from Homebrew, and the LookAtMyQuant runtime pinned to a commit we read line by line. It then runs the safety tests and stops if any fail.
 
-Want one model only? `scripts/get-models.sh deepseek` gets the 7 GB one.
+`scripts/setup.sh --dry-run` shows the plan without downloading. `--tor` downloads through Tor. Speeds marked `~` are estimates scaled from memory bandwidth; only our two models are measured. If you run one, [open an issue](https://github.com/NON-OS/nonos-local-ai/issues) with your chip, model and tok/s and we will put your number in.
 
 ## Using it
 
@@ -71,7 +74,9 @@ Want one model only? `scripts/get-models.sh deepseek` gets the 7 GB one.
 
 **Council.** The drafter writes, the dashboard unloads it, loads the judge, and the judge writes the final answer from the request and the draft. Slow because of the swap, and better than either model alone on questions with a right answer.
 
-**Agent.** Give it a task. It loops: look, change, run, check, until it reports back. With approval on (the default), every command, file write and web fetch waits for your click. The red KILL button ends it mid-step.
+**Agent.** Give it a task and a project folder. It maps the project, reads, edits with exact replacements, runs the tests and fixes what fails, until it reports DONE. Each step shows live: what it is doing, the diff, the command output. **no asking** lets it work alone; the moment it reads anything from the web, or text that looks like an instruction, it asks you again for every command and edit. **undo** puts the folder back as it was. KILL ends it mid-step.
+
+Real run, Qwen4 35B uncensored, task "the tests fail, find and fix the bugs": six bugs fixed, 9 steps, 37 seconds, every test passing.
 
 ```mermaid
 sequenceDiagram
@@ -91,23 +96,28 @@ sequenceDiagram
     Agent-->>You: report
 ```
 
-Real run, Qwen4, auto mode, task "write primes.py and run it": three steps, 73 seconds, correct output.
 
 ## Safety
 
-The agent can run shell commands, so it is fenced three ways. Details and the threat model are in [docs/SAFETY.md](docs/SAFETY.md).
+The agent can run shell commands and read untrusted text, so it is fenced in layers. Details and the threat model are in [docs/SAFETY.md](docs/SAFETY.md).
 
 1. **Kernel sandbox.** Every command runs under `sandbox-exec`. Writes outside the workspace fail in the kernel; reads of `~/.ssh`, `~/.gnupg`, keychains, browser profiles, Mail and Messages fail too. Add your own folders with `NONOS_LOCAL_PROTECT`. A command that slips past the text filter still hits this wall.
 2. **Command filter.** `sudo`, disk and boot tools, `launchctl`, `curl | sh`, key files and more are refused before they run.
-3. **Your click.** Approval mode is on by default.
+3. **No network for commands.** The kernel profile denies every outbound connection. Pick "tor only" and the one thing allowed is the Tor port on 127.0.0.1.
+4. **Taint.** After a web fetch, or after reading text that looks like an instruction, every command and edit needs your click again, even in no-asking mode.
+5. **Fenced content.** Tool output reaches the model marked as untrusted data, with secrets (keys, tokens, JWTs, passwords) masked first.
+6. **Exfiltration guard.** Web fetches to private addresses, or carrying long encoded strings or text the agent read from your files, are refused.
+7. **Proofs.** [formal/](formal/) proves the path, approval and network rules in Lean 4 and checks them against the Python on thousands of cases. The proofs cover a model of the policy; [formal/README.md](formal/README.md) says exactly what is trusted.
 
-The dashboard refuses any request whose Host or Origin is not `127.0.0.1` or `localhost`, so a web page you visit cannot drive it. `nonos-local test` runs the 16 safety tests.
+The dashboard refuses any request whose Host or Origin is not `127.0.0.1` or `localhost`, so a web page you visit cannot drive it. `nonos-local test` runs the 97 tests, including an attack suite built on a poisoned repository.
 
 Model files: only `.safetensors`, `.gguf` and raw tables that are memory-mapped, never pickles. `get-models.sh` deletes anything that could carry code.
 
 ## Tor
 
-With Tor on, the agent's web tool and the exit check go through `127.0.0.1:9050`. If Tor is on but not running, the dashboard refuses to fetch rather than quietly going direct. The **check exit** button asks `check.torproject.org` and shows the exit IP in green when it is a Tor node.
+With Tor on, the chat link reader, the agent's web tool and the exit check go through `127.0.0.1:9050`, with DNS resolved by Tor. Every chat request and agent task gets its own circuit (stream isolation), so one task cannot be linked to another. If Tor is on but not running, the dashboard refuses to fetch rather than going direct.
+
+The Tor panel shows the exit, and **leak test** proves in one click that the exit is Tor and that sandboxed commands cannot reach the internet, loopback or DNS directly. **new identity** asks Tor for fresh circuits. Build progress and exit country need Tor's control port (`ControlPort 9051` and `CookieAuthentication 1` in torrc).
 
 `get-models.sh --tor` downloads through Tor too. Hugging Face often rate-limits Tor exits, in which case it says so and you decide.
 

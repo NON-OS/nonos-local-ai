@@ -45,9 +45,11 @@ Events: `status`, `draft` (drafter text), `text` (final answer), `done`, `error`
 
 ## Agent
 
-`POST /api/agent/start` `{"task": "...", "model": "qwen4", "auto": false, "max_steps": 30}` returns `{"id": "..."}`.
+`POST /api/agent/start` `{"task": "...", "model": "qwen4u", "folder": "~/code/project", "auto": true, "net": "off", "max_steps": 40}` returns `{"id": "..."}`. `net` is `"off"` (no network for commands) or `"tor"` (only the Tor port).
 
-`GET /api/agent/events/<id>` (stream). Events: `step`, `token` (`part` is `think` or `text`), `tool` (`name`, `args`), `approve` (`id`, `name`, `args`), `result`, `final`, `error`, `stopped`, `done`.
+`GET /api/agent/events/<id>` (stream). Events: `step`, `token` (`part` is `think` or `text`), `tool` (`name`, `args`), `approve` (`id`, `name`, `args`, `why` is `manual` or `tainted`, `taint`), `taint` (`reason`, `step`, `tool`), `redacted` (`name`, `count`), `result`, `final`, `changes`, `undo`, `error`, `stopped`, `done`.
+
+`POST /api/agent/undo` `{"id": "<job>"}` puts the folder back to before the task.
 
 `POST /api/agent/approve` `{"id": "<job>", "approval": "<approve id>", "ok": true}`
 
@@ -57,6 +59,16 @@ Events: `status`, `draft` (drafter text), `text` (final answer), `done`, `error`
 
 `POST /api/tor` `{"enabled": true}` turns routing on or off. `{"check": true}` asks check.torproject.org through the current route and returns the status.
 
+`GET /api/tor/status` returns `{daemon, enabled, proxy, bootstrap, control_port, isolation, exit_ip, exit_country, is_tor, checked_at, error}`. Bootstrap and country are null without a control port.
+
+`POST /api/tor/leaktest` returns `{pass, checks: [{check, pass, detail}]}`.
+
+`POST /api/tor/newnym` returns `{ok}` or `{ok: false, error}`. Never called automatically.
+
+## Setup
+
+`GET /api/setup` returns `{hardware, plan}`: the detected machine and the models that fit, also fit, or do not fit, each with a reason.
+
 ## The model backend directly
 
-The loaded model also serves the plain OpenAI API on `http://127.0.0.1:8801/v1`. Use model name `qwen4` or `deepseek`; for the MLX model use `default_model`.
+The loaded model also serves the plain OpenAI API on `http://127.0.0.1:8801/v1`. Use model name `qwen4u` or `deepseek`.

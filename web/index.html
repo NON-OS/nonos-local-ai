@@ -1,92 +1,137 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="rosa">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NØNOS LOCAL</title>
-<link rel="icon" href="logo.svg">
+<link rel="icon" href="brand/favicon.svg">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="scan"></div>
+<i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
+
+<header class="runhead">
+  <span>NØNOS // LOCAL</span>
+  <span class="dim">PRIVATE AI // ON YOUR MAC</span>
+  <span class="grow"></span>
+  <div class="themes" role="group" aria-label="theme">
+    <button data-theme="rosa">ROSA</button><button data-theme="white">WHITE</button><button data-theme="dark">DARK</button><button data-theme="black">BLACK</button>
+  </div>
+</header>
+
 <aside id="side">
-  <div class="brand"><img src="logo.svg" alt=""><div><b>NØNOS</b><span>LOCAL // OFFLINE AI</span></div></div>
+  <div class="brand">
+    <span class="logo" data-logo="logo" aria-label="NØNOS"></span>
+    <span class="sub"><b>LOCAL</b>AI // OFFLINE</span>
+  </div>
 
-  <section>
-    <h3>// MODEL</h3>
+  <div class="hazard" aria-hidden="true"></div>
+
+  <div class="stats">
+    <div class="stat"><span class="legend">SPEED</span><div class="big" id="toks">--</div><p>tok/s, last answer</p></div>
+    <div class="stat"><span class="legend">MODEL</span><div class="big" id="rss">--</div><p>GB in memory</p></div>
+    <div class="stat wide"><span class="legend">MEMORY</span><div class="big" id="ramTxt">--</div><div class="meter"><i id="ramBar"></i></div></div>
+  </div>
+
+  <div class="box">
+    <span class="legend">[ 01 // MODELS ]</span>
     <div id="models"></div>
-    <button id="unload" class="ghost">unload</button>
-  </section>
+    <div class="kv" style="margin-top:12px"><span>backend</span><b id="state">--</b></div>
+    <div class="btnrow"><button id="unload" class="ghost">unload</button></div>
+  </div>
 
-  <section>
-    <h3>// SYSTEM</h3>
-    <div class="meter"><label>RAM</label><div class="bar"><i id="ramBar"></i></div><span id="ramTxt">--</span></div>
-    <div class="kv"><span>model RSS</span><b id="rss">--</b></div>
-    <div class="kv"><span>last speed</span><b id="toks">--</b></div>
-    <div class="kv"><span>backend</span><b id="state">--</b></div>
-  </section>
+  <div class="box">
+    <span class="legend">[ 02 // TOR ]</span>
+    <span class="badge" id="torBadge">--</span>
+    <label class="switch"><input type="checkbox" id="torOn"><span></span> route the web through Tor</label>
+    <div style="margin-top:10px">
+      <div class="kv"><span>daemon</span><b id="torRun">--</b></div>
+      <div class="kv"><span>circuit</span><b id="torBoot">--</b></div>
+      <div class="kv"><span>exit</span><b id="torIp">--</b></div>
+      <div class="kv"><span>isolation</span><b id="torIso">--</b></div>
+    </div>
+    <div class="btnrow">
+      <button id="torCheck" class="ghost">check exit</button>
+      <button id="torLeak" class="ghost">leak test</button>
+      <button id="torNew" class="ghost" title="Ask Tor for fresh circuits">new identity</button>
+    </div>
+    <ul class="checks" id="torLeakOut"></ul>
+  </div>
 
-  <section>
-    <h3>// TOR</h3>
-    <label class="switch"><input type="checkbox" id="torOn"><span></span> route web + agent through Tor</label>
-    <div class="kv"><span>daemon</span><b id="torRun">--</b></div>
-    <div class="kv"><span>exit IP</span><b id="torIp">--</b></div>
-    <button id="torCheck" class="ghost">check exit</button>
-  </section>
-
-  <section class="foot">
-    <div class="kv"><span>sandbox</span><b id="sandbox" class="mono">--</b></div>
-    <p>Listens on 127.0.0.1 only. No accounts, no telemetry.</p>
-  </section>
+  <div class="box ink">
+    <div class="lbl">// STAYS HERE</div>
+    <p>Listens on 127.0.0.1 only. No accounts, no telemetry. The agent is locked to one folder by the macOS kernel.</p>
+    <div class="kv" style="margin-top:10px"><span style="color:inherit;opacity:.75">workspace</span><b id="sandbox">--</b></div>
+  </div>
 </aside>
 
 <main>
   <nav id="tabs">
-    <button data-tab="chat" class="on">CHAT</button>
-    <button data-tab="council">COUNCIL</button>
-    <button data-tab="agent">AGENT</button>
-    <div class="grow"></div>
+    <button data-tab="chat" class="on"><i>01</i>CHAT</button>
+    <button data-tab="council"><i>02</i>COUNCIL</button>
+    <button data-tab="agent"><i>03</i>AGENT</button>
+    <button data-tab="setup"><i>04</i>MACHINE</button>
+    <span class="grow"></span>
     <button id="newChat" class="ghost">new chat</button>
   </nav>
 
-  <div id="tab-chat" class="tab on">
+  <section id="tab-chat" class="tab on">
     <div id="log" class="log"></div>
-    <form id="chatForm" class="composer">
-      <textarea id="chatIn" rows="3" placeholder="Ask anything. Enter sends, Shift+Enter breaks the line."></textarea>
-      <div class="row"><span id="chatStatus" class="dim"></span><div class="grow"></div><button type="button" id="chatStop" class="ghost" hidden>stop</button><button>SEND</button></div>
+    <form id="chatForm" class="composer" data-label="ASK">
+      <textarea id="chatIn" rows="3" placeholder="Ask anything. Enter sends, Shift+Enter makes a new line."></textarea>
+      <div class="row">
+        <label class="switch" title="Off: answers straight away. On: the model reasons first. Slower, better on hard problems."><input type="checkbox" id="cThink"><span></span> deep think</label>
+        <label class="switch" title="Reads any link or domain you mention. Through Tor when Tor is on."><input type="checkbox" id="cWeb" checked><span></span> read links</label>
+        <span id="chatStatus" class="status"></span><span class="grow"></span>
+        <button type="button" id="chatStop" class="ghost" hidden>stop</button><button>SEND</button>
+      </div>
     </form>
-  </div>
+  </section>
 
-  <div id="tab-council" class="tab">
-    <p class="help">The fast uncensored model writes a draft. The strong model checks it and writes the final answer. One model leaves memory before the next loads, so expect a pause between the two.</p>
+  <section id="tab-council" class="tab">
+    <p class="help">A fast model writes a draft. A stronger one checks it and writes the final answer. <b>Only one model fits in memory at a time</b>, so expect a short pause while they swap.</p>
+    <div class="flow" id="cFlow"><b data-s="draft">01 draft</b><span>▶</span><b data-s="swap">02 swap</b><span>▶</span><b data-s="judge">03 judge</b></div>
     <div class="cols">
-      <div><h4>DRAFT · <span id="cDrafterName">deepseek</span></h4><div id="cDraft" class="pane"></div></div>
-      <div><h4>FINAL · <span id="cJudgeName">qwen4</span></h4><div id="cFinal" class="pane"></div></div>
+      <div class="box"><span class="legend">DRAFT // <span id="cDrafterName">deepseek</span></span><div id="cDraft" class="pane"></div></div>
+      <div class="box"><span class="legend">FINAL // <span id="cJudgeName">qwen4u</span></span><div id="cFinal" class="pane"></div></div>
     </div>
-    <form id="councilForm" class="composer">
-      <textarea id="councilIn" rows="3" placeholder="Question for the council"></textarea>
+    <form id="councilForm" class="composer" data-label="QUESTION">
+      <textarea id="councilIn" rows="2" placeholder="Something worth a second opinion"></textarea>
       <div class="row">
         <label>drafter <select id="cDrafter"></select></label>
         <label>judge <select id="cJudge"></select></label>
-        <span id="councilStatus" class="dim"></span><div class="grow"></div><button>RUN</button>
+        <span id="councilStatus" class="status"></span><span class="grow"></span><button>RUN</button>
       </div>
     </form>
-  </div>
+  </section>
 
-  <div id="tab-agent" class="tab">
-    <p class="help">The agent works in the sandbox folder only. It can list, read and write files, search, run commands, and fetch web pages through Tor. With approval on, every command, write and fetch waits for your click. Protected: sudo, disk and boot tools, keys, ~/.ssh, browser data, plus NONOS_LOCAL_PROTECT.</p>
+  <section id="tab-agent" class="tab">
+    <p class="help">Give it a task and a folder. It maps the project, edits, runs the tests and fixes what breaks, until it is done. <b>It cannot touch anything outside that folder</b>, every change can be undone, and its commands have no internet unless you allow Tor.</p>
+    <div id="agentBar" class="agentbar" hidden></div>
+    <div id="taint" class="taint" hidden><div><b>CAREFUL</b><span id="taintWhy"></span></div></div>
     <div id="agentLog" class="log term"></div>
-    <form id="agentForm" class="composer">
-      <textarea id="agentIn" rows="3" placeholder="Task, e.g. create a Rust crate that parses ELF headers and test it"></textarea>
+    <form id="agentForm" class="composer" data-label="TASK">
+      <textarea id="agentIn" rows="2" placeholder="e.g. the tests fail, find the bug and fix it"></textarea>
       <div class="row">
         <label>model <select id="aModel"></select></label>
-        <label class="switch"><input type="checkbox" id="aAuto"><span></span> run without asking</label>
-        <span id="agentStatus" class="dim"></span><div class="grow"></div>
-        <button type="button" id="agentKill" class="danger" hidden>KILL</button><button>START</button>
+        <input id="aFolder" class="folder" placeholder="project folder, e.g. ~/code/myproject" spellcheck="false">
+        <label title="What the agent's commands may reach. Off means no network at all, enforced by the kernel.">internet <select id="aNet"><option value="off">off</option><option value="tor">tor only</option></select></label>
+        <label class="switch" title="Commands and edits run without a click. Anything read from the web switches asking back on."><input type="checkbox" id="aAuto" checked><span></span> no asking</label>
+        <span id="agentStatus" class="status"></span><span class="grow"></span>
+        <button type="button" id="agentUndo" class="ghost" hidden>undo</button><button type="button" id="agentKill" class="danger" hidden>KILL</button><button>START</button>
       </div>
     </form>
-  </div>
+  </section>
+
+  <section id="tab-setup" class="tab">
+    <div class="setup" id="setup"></div>
+  </section>
 </main>
+
+<footer class="runfoot">
+  <span>NØNOS LOCAL</span><span class="dim">FREE // OPEN SOURCE // A GIFT FROM THE NØNOS TEAM</span>
+  <span class="grow"></span><span id="footState" class="dim">127.0.0.1</span>
+</footer>
 <script src="app.js"></script>
 </body>
 </html>

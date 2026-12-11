@@ -1,0 +1,61 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  safety-tests:
+    name: safety tests (macOS sandbox)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the one dependency
+        run: pip install cryptography
+      - name: Syntax check
+        run: |
+          python -m py_compile server/*.py
+          node --check web/app.js
+      - name: Run the suite
+        run: python -m unittest discover -s tests -v
+
+  lean-proofs:
+    name: Lean proofs
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: formal
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build and check every theorem
+        run: |
+          lake build
+          lake exe check
+
+  formal-vs-code:
+    name: proofs agree with the code
+    runs-on: macos-latest
+    needs: lean-proofs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - run: pip install cryptography
+      - name: Differential test, Lean model against Python
+        run: python -m unittest tests.test_formal_diff -v

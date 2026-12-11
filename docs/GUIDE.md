@@ -35,16 +35,38 @@ A dense 27B model at about 4.5 bits per weight is roughly 15 GB, all read for ev
 
 ## 2. What fits in your RAM
 
-| RAM | Comfortable pick | Notes |
-|---:|---|---|
-| 8 GB | Qwen3.5 4B LookAtMyQuant 1.2 GB, or any 3B to 4B at Q4 | Chat and simple code. Keep context short. |
-| 16 GB | DeepSeek V4 Pro → Qwen3.5 9B, Q6_K (7 GB) | The fast uncensored model from this repo. |
-| 24 GB | **This repo's setup**: Qwen4 35B-A3B LookAtMyQuant 14.7 GB + the two above | One big model at a time. |
-| 32 GB | Qwen3 Coder 30B-A3B at 4 bit (about 18 GB), or Qwen4 LookAtMyQuant 19.1 GB | Coder 30B-A3B reaches about 50 tok/s on recent chips. |
-| 64 GB | Qwen4 35B-A3B MLX 4 bit (32 GB) | No compression tricks needed. |
-| 128 GB+ | DeepSeek V4 Flash with [ds4](https://github.com/antirez/ds4), q2 | The author recommends 128 GB for q2, 256 GB for q4. |
+`scripts/setup.sh` does this sizing for you. It reads the chip, memory, macOS version and free disk, then offers only the models that fit:
 
-Rows other than 16 and 24 GB come from model cards and runtime docs, not from our own measurements.
+```bash
+scripts/setup.sh --dry-run    # show the plan, download nothing
+scripts/setup.sh              # same, then asks before downloading
+```
+
+The rules it follows:
+
+- **One model is loaded at a time**, so only the biggest one has to fit. It must leave 6 GB for macOS and your apps (3 GB on an 8 GB Mac).
+- **Disk keeps 10 GB free** after all downloads. Models you already have cost nothing.
+- **Two models at most**: a main one for the agent and code, and a fast one for quick answers and council drafts.
+- **Apple Silicon and macOS 14 or newer.** Intel Macs are refused, and so is macOS older than 14, the oldest version we support with current llama.cpp. The minimum is `min_macos` in `server/catalog.json`.
+
+What it picks, all uncensored GGUF files from Hugging Face:
+
+| Mac | Main model | Fast model | Download |
+|---:|---|---|---:|
+| 8 GB | DeepSeek 4B Q4_K_M (3.5 GB in RAM) | none | 2.8 GB |
+| 16 or 18 GB | DeepSeek 9B Q6_K (8.0 GB) | DeepSeek 4B Q4_K_M | 10.3 GB |
+| 24 GB | **This repo's setup**: Qwen4 35B-A3B IQ2_XS (13.9 GB) | DeepSeek 9B Q6_K | 31.8 GB |
+| 32 GB | Qwen4 35B-A3B Q4_K_M (25.7 GB) | DeepSeek 9B Q6_K | 46.1 GB |
+| 36 GB | Qwen4 35B-A3B Q5_K_M (29.5 GB) | DeepSeek 9B Q6_K | 51.2 GB |
+| 48 GB and up | Qwen4 35B-A3B Q8_0 (39.4 GB) | DeepSeek 9B Q6_K | 67.6 GB |
+
+RAM figures include a 32k context. Every Qwen4 build comes in two files: the model, and an 11.5 to 21.8 GB lookup table that stays on the SSD and is read a row at a time, so it counts toward disk but not RAM.
+
+Speeds were measured on a 24 GB MacBook Air M5 for Qwen4 IQ2_XS (47 tok/s) and DeepSeek 9B Q6_K (17 tok/s). The rest are estimates: scaled by the bytes each token reads, then by your chip's memory bandwidth. A Max or Ultra chip runs the same file two to five times faster than a base chip.
+
+Not in the plan, for later: DeepSeek V4 Flash with [ds4](https://github.com/antirez/ds4) at q2 needs 128 GB, q4 needs 256 GB, by its author's numbers.
+
+To see the whole list, with what fits and why the rest does not: `python3 server/setup_plan.py plan`. The models, file sizes and checksums are in `server/catalog.json`.
 
 ## 3. Runtimes
 

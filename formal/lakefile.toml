@@ -1,0 +1,10 @@
+name = "formal"
+version = "0.1.0"
+defaultTargets = ["NonosFormal", "check"]
+
+[[lean_lib]]
+name = "NonosFormal"
+
+[[lean_exe]]
+name = "check"
+root = "Main"

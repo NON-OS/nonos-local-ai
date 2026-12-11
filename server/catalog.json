@@ -1,0 +1,391 @@
+{
+  "about": "Models scripts/setup.sh can offer. Sizes and sha256 come from the Hugging Face file list (the LFS oid is the file's sha256). ram_gb is memory while loaded, including the context. tok_s is generated tokens per second on a base M5 with 153 GB/s memory bandwidth; tok_s_measured false means scaled from a measured model by bytes read per token.",
+  "checked": "2026-12-11",
+  "min_macos": "14.0",
+  "measured_on": {
+    "chip": "Apple M5",
+    "bandwidth_gbs": 153,
+    "ram_gb": 24
+  },
+  "families": [
+    {
+      "id": "qwen4u",
+      "role": "main",
+      "what": "agent, code, reasoning"
+    },
+    {
+      "id": "deepseek9b",
+      "role": "fast",
+      "what": "fast answers, council drafts"
+    },
+    {
+      "id": "deepseek4b",
+      "role": "small",
+      "what": "chat on small Macs, quick drafts"
+    }
+  ],
+  "models": [
+    {
+      "id": "qwen4u",
+      "family": "qwen4u",
+      "quality": 1,
+      "label": "Qwen4 35B-A3B Uncensored",
+      "quant": "IQ2_XS",
+      "repo": "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF",
+      "files": [
+        {
+          "name": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00001-of-00002.gguf",
+          "bytes": 12709689632,
+          "sha256": "ea8aebb0039f5473b6c36191a45b71465df6c14935201aea24a77a38cac508ba"
+        },
+        {
+          "name": "Qwen4-35B-A3B-Uncensored-AD-IQ2_XS-00002-of-00002.gguf",
+          "bytes": 11520258240,
+          "sha256": "49b857ad091ade192fedea77effbb613853803ec78cfef2a021d0502106ad089"
+        }
+      ],
+      "dir": "models/qwen4-35b-uncensored-iq2xs",
+      "ram_gb": 13.9,
+      "tok_s": 47,
+      "tok_s_measured": true,
+      "context": 32768,
+      "kl_vs_bf16": 0.33759,
+      "roles": [
+        "think",
+        "code",
+        "uncensored"
+      ],
+      "uncensored": true,
+      "args": [
+        "--lazy-mode",
+        "on",
+        "--load-mode",
+        "mmap",
+        "--jinja",
+        "-c",
+        "32768",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "2"
+      ],
+      "note": "AtomicChat abliterated, IQ2_XS, with Qwen4's own MTP heads drafting 2 tokens ahead. 12.4 GB in RAM; the 11.5 GB lookup table streams from the SSD."
+    },
+    {
+      "id": "qwen4u-iq4xs",
+      "family": "qwen4u",
+      "quality": 2,
+      "label": "Qwen4 35B-A3B Uncensored IQ4_XS",
+      "quant": "IQ4_XS",
+      "repo": "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF",
+      "files": [
+        {
+          "name": "Qwen4-35B-A3B-Uncensored-AD-IQ4_XS-00001-of-00002.gguf",
+          "bytes": 22629933344,
+          "sha256": "75b95aff33b71cbe5d90eb971aa3e98864f77eb46bb27321ff096f10f5f51135"
+        },
+        {
+          "name": "Qwen4-35B-A3B-Uncensored-AD-IQ4_XS-00002-of-00002.gguf",
+          "bytes": 12800286912,
+          "sha256": "e9fc67c0527a3c4f3e38f58da39378a276bd32f9b4583968964c75e45ac0b1f4"
+        }
+      ],
+      "dir": "models/qwen4-35b-uncensored-iq4xs",
+      "ram_gb": 23.8,
+      "tok_s": 26,
+      "tok_s_measured": false,
+      "context": 32768,
+      "kl_vs_bf16": 0.11063,
+      "roles": [
+        "think",
+        "code",
+        "uncensored"
+      ],
+      "uncensored": true,
+      "args": [
+        "--lazy-mode",
+        "on",
+        "--load-mode",
+        "mmap",
+        "--jinja",
+        "-c",
+        "32768",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "2"
+      ],
+      "note": "AtomicChat abliterated, IQ4_XS, with Qwen4's own MTP heads drafting 2 tokens ahead. Shard 2 is the 12.8 GB lookup table, read from the SSD as needed."
+    },
+    {
+      "id": "qwen4u-q4km",
+      "family": "qwen4u",
+      "quality": 3,
+      "label": "Qwen4 35B-A3B Uncensored Q4_K_M",
+      "quant": "Q4_K_M",
+      "repo": "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF",
+      "files": [
+        {
+          "name": "Qwen4-35B-A3B-Uncensored-AD-Q4_K_M-00001-of-00002.gguf",
+          "bytes": 24496398624,
+          "sha256": "0348b2cef11d8364a3c24da4ff85bcedda56e1d2bf32a8c6920f3045b107eb82"
+        },
+        {
+          "name": "Qwen4-35B-A3B-Uncensored-AD-Q4_K_M-00002-of-00002.gguf",
+          "bytes": 14080315584,
+          "sha256": "4efe6316660dd33f098820555c7f94b5c4d8c895421185b228314be08c8fd651"
+        }
+      ],
+      "dir": "models/qwen4-35b-uncensored-q4km",
+      "ram_gb": 25.7,
+      "tok_s": 24,
+      "tok_s_measured": false,
+      "context": 32768,
+      "kl_vs_bf16": 0.10477,
+      "roles": [
+        "think",
+        "code",
+        "uncensored"
+      ],
+      "uncensored": true,
+      "args": [
+        "--lazy-mode",
+        "on",
+        "--load-mode",
+        "mmap",
+        "--jinja",
+        "-c",
+        "32768",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "2"
+      ],
+      "note": "AtomicChat abliterated, Q4_K_M, with Qwen4's own MTP heads drafting 2 tokens ahead. Shard 2 is the 14.1 GB lookup table, read from the SSD as needed."
+    },
+    {
+      "id": "qwen4u-q5km",
+      "family": "qwen4u",
+      "quality": 4,
+      "label": "Qwen4 35B-A3B Uncensored Q5_K_M",
+      "quant": "Q5_K_M",
+      "repo": "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF",
+      "files": [
+        {
+          "name": "Qwen4-35B-A3B-Uncensored-AD-Q5_K_M-00001-of-00002.gguf",
+          "bytes": 28292243744,
+          "sha256": "59f5ab174851114b90f556ecd40520cbaa04dd2053b5c89bf5bdc78f9cff57bc"
+        },
+        {
+          "name": "Qwen4-35B-A3B-Uncensored-AD-Q5_K_M-00002-of-00002.gguf",
+          "bytes": 15360344256,
+          "sha256": "936673997e4764f046df6db5b59875c26b2b7cd0dfeb4e369458b02bb9c2f25e"
+        }
+      ],
+      "dir": "models/qwen4-35b-uncensored-q5km",
+      "ram_gb": 29.5,
+      "tok_s": 21,
+      "tok_s_measured": false,
+      "context": 32768,
+      "kl_vs_bf16": 0.09548,
+      "roles": [
+        "think",
+        "code",
+        "uncensored"
+      ],
+      "uncensored": true,
+      "args": [
+        "--lazy-mode",
+        "on",
+        "--load-mode",
+        "mmap",
+        "--jinja",
+        "-c",
+        "32768",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "2"
+      ],
+      "note": "AtomicChat abliterated, Q5_K_M, with Qwen4's own MTP heads drafting 2 tokens ahead. Shard 2 is the 15.4 GB lookup table, read from the SSD as needed."
+    },
+    {
+      "id": "qwen4u-q6k",
+      "family": "qwen4u",
+      "quality": 5,
+      "label": "Qwen4 35B-A3B Uncensored Q6_K",
+      "quant": "Q6_K",
+      "repo": "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF",
+      "files": [
+        {
+          "name": "Qwen4-35B-A3B-Uncensored-AD-Q6_K-00001-of-00002.gguf",
+          "bytes": 32381690144,
+          "sha256": "1567876b00be7705c993669d9df6244cf72d26de0f6803975e30d577c119768b"
+        },
+        {
+          "name": "Qwen4-35B-A3B-Uncensored-AD-Q6_K-00002-of-00002.gguf",
+          "bytes": 21760487616,
+          "sha256": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"
+        }
+      ],
+      "dir": "models/qwen4-35b-uncensored-q6k",
+      "ram_gb": 33.6,
+      "tok_s": 18,
+      "tok_s_measured": false,
+      "context": 32768,
+      "kl_vs_bf16": 0.09499,
+      "roles": [
+        "think",
+        "code",
+        "uncensored"
+      ],
+      "uncensored": true,
+      "args": [
+        "--lazy-mode",
+        "on",
+        "--load-mode",
+        "mmap",
+        "--jinja",
+        "-c",
+        "32768",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "2"
+      ],
+      "note": "AtomicChat abliterated, Q6_K, with Qwen4's own MTP heads drafting 2 tokens ahead. Shard 2 is the 21.8 GB lookup table, read from the SSD as needed."
+    },
+    {
+      "id": "qwen4u-q8",
+      "family": "qwen4u",
+      "quality": 6,
+      "label": "Qwen4 35B-A3B Uncensored Q8_0",
+      "quant": "Q8_0",
+      "repo": "AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF",
+      "files": [
+        {
+          "name": "Qwen4-35B-A3B-Uncensored-Q8_0-00001-of-00002.gguf",
+          "bytes": 38232744224,
+          "sha256": "66e3792b6bfccd284bc29cf8d59f436e01962caef4c3bb77940f2a4e09c14e98"
+        },
+        {
+          "name": "Qwen4-35B-A3B-Uncensored-Q8_0-00002-of-00002.gguf",
+          "bytes": 21760487616,
+          "sha256": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"
+        }
+      ],
+      "dir": "models/qwen4-35b-uncensored-q8",
+      "ram_gb": 39.4,
+      "tok_s": 16,
+      "tok_s_measured": false,
+      "context": 32768,
+      "kl_vs_bf16": 0.092881,
+      "roles": [
+        "think",
+        "code",
+        "uncensored"
+      ],
+      "uncensored": true,
+      "args": [
+        "--lazy-mode",
+        "on",
+        "--load-mode",
+        "mmap",
+        "--jinja",
+        "-c",
+        "32768",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "2"
+      ],
+      "note": "AtomicChat abliterated, Q8_0, with Qwen4's own MTP heads drafting 2 tokens ahead. Shard 2 is the 21.8 GB lookup table, read from the SSD as needed."
+    },
+    {
+      "id": "deepseek",
+      "family": "deepseek9b",
+      "quality": 2,
+      "label": "DeepSeek 9B Uncensored",
+      "quant": "Q6_K",
+      "repo": "mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF",
+      "files": [
+        {
+          "name": "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q6_K.gguf",
+          "bytes": 7558903648,
+          "sha256": "a0abb45272377b819c80dcf666e32f5249e7afda1f22cd1bed930baa35a785da"
+        }
+      ],
+      "dir": "models/deepseek-distill-9b-uncensored",
+      "ram_gb": 8.0,
+      "tok_s": 17,
+      "tok_s_measured": true,
+      "context": 32768,
+      "roles": [
+        "fast",
+        "draft",
+        "uncensored"
+      ],
+      "uncensored": true,
+      "note": "DeepSeek-V4-Pro distilled into Qwen3.5 9B, heretic uncensored, Q6_K."
+    },
+    {
+      "id": "deepseek-q4km",
+      "family": "deepseek9b",
+      "quality": 1,
+      "label": "DeepSeek 9B Uncensored Q4_K_M",
+      "quant": "Q4_K_M",
+      "repo": "mradermacher/DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic-GGUF",
+      "files": [
+        {
+          "name": "DeepSeek-V4-Pro-Qwen3.5-9B-UNCENSORED-heretic.Q4_K_M.gguf",
+          "bytes": 5780092768,
+          "sha256": "b4363b5710a29a03cab49bc10df92ca688f891eba1a63cae912e4d96f3fd7a65"
+        }
+      ],
+      "dir": "models/deepseek-distill-9b-uncensored-q4km",
+      "ram_gb": 6.3,
+      "tok_s": 22,
+      "tok_s_measured": false,
+      "context": 32768,
+      "roles": [
+        "fast",
+        "draft",
+        "uncensored"
+      ],
+      "uncensored": true,
+      "note": "DeepSeek-V4-Pro distilled into Qwen3.5 9B, heretic uncensored, Q4_K_M."
+    },
+    {
+      "id": "deepseek4b",
+      "family": "deepseek4b",
+      "quality": 1,
+      "label": "DeepSeek 4B Uncensored",
+      "quant": "Q4_K_M",
+      "repo": "mradermacher/DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic-GGUF",
+      "files": [
+        {
+          "name": "DeepSeek-V4-Pro-Qwen3.5-4B-UNCENSORED-heretic.Q4_K_M.gguf",
+          "bytes": 2783449152,
+          "sha256": "1f4fc7260a536f3fbbb9bf23fe85f6fe7e544b7a858bedb6fc7f7000e7622b81"
+        }
+      ],
+      "dir": "models/deepseek-distill-4b-uncensored",
+      "ram_gb": 3.5,
+      "tok_s": 46,
+      "tok_s_measured": false,
+      "context": 16384,
+      "roles": [
+        "fast",
+        "draft",
+        "uncensored"
+      ],
+      "uncensored": true,
+      "args": [
+        "--jinja",
+        "-c",
+        "16384"
+      ],
+      "note": "DeepSeek-V4-Pro distilled into Qwen3.5 4B, heretic uncensored, Q4_K_M. Small enough for an 8 GB Mac."
+    }
+  ]
+}

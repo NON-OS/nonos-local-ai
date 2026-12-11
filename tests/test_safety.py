@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SANDBOX = tempfile.mkdtemp(prefix="nl-sandbox-")
-os.environ["NONOS_LOCAL_SANDBOX"] = SANDBOX
+# setdefault: whichever test module imports nonos_local first picks the sandbox for all of them
+SANDBOX = os.environ.setdefault("NONOS_LOCAL_SANDBOX", tempfile.mkdtemp(prefix="nl-sandbox-"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 import nonos_local as nl  # noqa: E402
 
@@ -33,7 +33,33 @@ class Sandbox(unittest.TestCase):
 
     def test_write_then_read(self):
         nl.run_tool("write_file", {"path": "x/y.txt", "content": "hi"})
-        self.assertEqual(nl.run_tool("read_file", {"path": "x/y.txt"}), "hi")
+        self.assertTrue(nl.run_tool("read_file", {"path": "x/y.txt"}).endswith("    1  hi"))
+
+    def test_edit_file(self):
+        nl.run_tool("write_file", {"path": "e.py", "content": "a = 1\nb = 2\nb = 2\n"})
+        nl.run_tool("edit_file", {"path": "e.py", "old": "a = 1", "new": "a = 10"})
+        self.assertIn("a = 10", (nl.SANDBOX / "e.py").read_text())
+        with self.assertRaises(ValueError):          # ambiguous
+            nl.run_tool("edit_file", {"path": "e.py", "old": "b = 2", "new": "b = 3"})
+        with self.assertRaises(ValueError):          # missing
+            nl.run_tool("edit_file", {"path": "e.py", "old": "zzz", "new": "y"})
+
+    def test_project_folder_rules(self):
+        home = Path.home()
+        for bad in [str(home), str(home / ".ssh"), "/etc", str(home / "Library")]:
+            with self.assertRaises((PermissionError, ValueError)):
+                nl.project_folder(bad)
+
+    def test_checkpoint_undo(self):
+        d = Path(tempfile.mkdtemp(dir=str(nl.SANDBOX)))
+        (d / "f.txt").write_text("one")
+        cp = nl.Checkpoints(d)
+        c = cp.snap("before")
+        (d / "f.txt").write_text("two"); (d / "new.txt").write_text("x")
+        cp.restore(c)
+        self.assertEqual((d / "f.txt").read_text(), "one")
+        self.assertFalse((d / "new.txt").exists())
+        self.assertFalse((d / ".git").exists())       # the user's folder gets no .git of ours
 
 
 class Commands(unittest.TestCase):
