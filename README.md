@@ -8,6 +8,8 @@ Everything listens on <code>127.0.0.1</code>. Web traffic goes out through Tor.
 
 ---
 
+> **Why we are sharing this.** NØNOS LOCAL is a free tool from the NØNOS team, not NØNOS itself. NØNOS is our own operating system and its AI will work differently, inside its own controlled environment. We built this one so anyone with a Mac can feel the difference today: AI that runs on your machine, under your rules, in a sandbox you can read, against AI that runs on someone else's server under theirs.
+
 ## What this is
 
 Most "run AI locally" guides stop at a chat window. This one goes further:
@@ -52,7 +54,7 @@ flowchart LR
 You need an Apple Silicon Mac, [Homebrew](https://brew.sh), and about 45 GB free.
 
 ```bash
-git clone https://github.com/eKisNonos/nonos-local-ai.git
+git clone https://github.com/NON-OS/nonos-local-ai.git
 cd nonos-local-ai
 scripts/install.sh        # runtimes, Tor, safety tests
 scripts/get-models.sh     # about 41 GB of weights

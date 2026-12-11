@@ -78,7 +78,7 @@ The uncensored picks here: [DeepSeek V4 Pro distilled into Qwen3.5 9B, heretic](
 # 1. Homebrew, if you do not have it: https://brew.sh
 
 # 2. This repo
-git clone https://github.com/eKisNonos/nonos-local-ai.git
+git clone https://github.com/NON-OS/nonos-local-ai.git
 cd nonos-local-ai
 
 # 3. Runtimes and Tor. Runs the safety tests at the end.
