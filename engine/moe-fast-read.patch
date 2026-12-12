@@ -1,0 +1,246 @@
+diff --git a/src/llama-mmap.cpp b/src/llama-mmap.cpp
+index 02e4ede7c..1b4d39adb 100644
+--- a/src/llama-mmap.cpp
++++ b/src/llama-mmap.cpp
+@@ -9,6 +9,63 @@
+ #include <stdexcept>
+ #include <cerrno>
+ #include <algorithm>
++#include <mutex>
++#include <fcntl.h>
++#include <unistd.h>
++#if defined(__APPLE__)
++#include <sys/param.h>
++#endif
++
++namespace {
++struct mapped_file { const uint8_t * addr; size_t size; int fd; };
++std::mutex             g_mapped_mutex;
++std::vector<mapped_file> g_mapped;
++
++// a second descriptor on the same file, with the page cache bypassed: expert reads go
++// straight from the SSD into the expert cache and do not also fill the page cache
++int open_uncached(int fd) {
++#if defined(__APPLE__)
++    char path[MAXPATHLEN];
++    if (fcntl(fd, F_GETPATH, path) == -1) { return -1; }
++    int nfd = open(path, O_RDONLY);
++    if (nfd >= 0) { fcntl(nfd, F_NOCACHE, 1); }
++    return nfd;
++#else
++    (void) fd;
++    return -1;
++#endif
++}
++
++void register_mapping(const void * addr, size_t size, int fd) {
++    const int nfd = open_uncached(fd);
++    if (nfd < 0) { return; }
++    std::lock_guard<std::mutex> lock(g_mapped_mutex);
++    g_mapped.push_back({ (const uint8_t *) addr, size, nfd });
++}
++
++void unregister_mapping(const void * addr) {
++    std::lock_guard<std::mutex> lock(g_mapped_mutex);
++    for (size_t i = 0; i < g_mapped.size(); ++i) {
++        if (g_mapped[i].addr == addr) {
++            close(g_mapped[i].fd);
++            g_mapped.erase(g_mapped.begin() + i);
++            return;
++        }
++    }
++}
++} // namespace
++
++int llama_mmap_locate(const void * p, size_t * offset) {
++    const uint8_t * q = (const uint8_t *) p;
++    std::lock_guard<std::mutex> lock(g_mapped_mutex);
++    for (const auto & m : g_mapped) {
++        if (q >= m.addr && q < m.addr + m.size) {
++            *offset = (size_t) (q - m.addr);
++            return m.fd;
++        }
++    }
++    return -1;
++}
+ 
+ #ifdef __has_include
+     #if __has_include(<unistd.h>)
+@@ -722,6 +779,7 @@ struct llama_mmap::impl {
+         if (addr == MAP_FAILED) {
+             throw std::runtime_error(format("mmap failed: %s", strerror(errno)));
+         }
++        register_mapping(addr, file->size(), fd);
+ 
+         // page-aligned madvise over [beg, end), clamped to the file
+         auto advise = [&](size_t beg, size_t end, int advice, const char * name) {
+@@ -904,7 +962,7 @@ struct llama_mmap::impl {
+ 
+ llama_mmap::llama_mmap(struct llama_file * file, size_t prefetch, bool numa,
+         const ranges & lazy_ranges) : pimpl(std::make_unique<impl>(file, prefetch, numa, lazy_ranges)) {}
+-llama_mmap::~llama_mmap() = default;
++llama_mmap::~llama_mmap() { unregister_mapping(pimpl->addr); }
+ 
+ size_t llama_mmap::size() const { return pimpl->size; }
+ void * llama_mmap::addr() const { return pimpl->addr; }
+diff --git a/src/llama-mmap.h b/src/llama-mmap.h
+index 39715bfc3..e61e17c0a 100644
+--- a/src/llama-mmap.h
++++ b/src/llama-mmap.h
+@@ -44,6 +44,10 @@ private:
+     std::unique_ptr<impl> pimpl;
+ };
+ 
++// NØNOS fast expert reads: find the mapped file and offset behind a pointer into the weights.
++// Returns a file descriptor opened with the page cache bypassed (owned by the registry), or -1.
++int llama_mmap_locate(const void * p, size_t * offset);
++
+ struct llama_mmap {
+     // list of [first, last) byte ranges within a file
+     using ranges = std::vector<std::pair<size_t, size_t>>;
+diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
+index db30860ca..044521565 100644
+--- a/src/llama-moe-cache.cpp
++++ b/src/llama-moe-cache.cpp
+@@ -6,6 +6,12 @@
+ #include "llama-model.h"
+ 
+ #include "ggml-cpp.h"
++#include "llama-mmap.h"
++
++#if defined(__APPLE__)
++#include <dispatch/dispatch.h>
++#endif
++#include <unistd.h>
+ 
+ #include <algorithm>
+ #include <array>
+@@ -24,6 +30,71 @@ namespace {
+ // CRF (combined recency and frequency) = uses of an expert, decayed with a half-life of N tokens, retained across evictions
+ // class = floor(log2(CRF)), at most n_class - 1; each slot is in the LRU list of the class, as of its last use
+ // victim: an empty slot, or the least recently used slot of each list not in the current plan() with the max age/2^class
++// NØNOS fast expert reads.
++// A missed expert used to be copied out of the memory-mapped weights, which on a cold page turns
++// into a chain of small page faults: about 0.2 GB/s on an M5 SSD. The SSD gives about 7 GB/s to
++// large reads with several in flight. With unified memory the cache bank is plain host memory, so
++// the misses are read with pread straight into their slots, split in 1 MiB pieces, in parallel.
++struct moe_fast_read {
++    int      fd;
++    size_t   off;
++    uint8_t * dst;
++    size_t   n;
++};
++
++static void moe_fast_read_one(void * ctx, size_t i) {
++    moe_fast_read & r = ((moe_fast_read *) ctx)[i];
++    size_t done = 0;
++    while (done < r.n) {
++        const ssize_t got = pread(r.fd, r.dst + done, r.n - done, (off_t) (r.off + done));
++        if (got <= 0) {
++            // should not happen on a model file; leave a marker so the caller can fall back
++            r.n = (size_t) -1;
++            return;
++        }
++        done += (size_t) got;
++    }
++}
++
++// returns false if any piece failed
++static bool moe_fast_read_all(std::vector<moe_fast_read> & reads) {
++    if (reads.empty()) {
++        return true;
++    }
++#if defined(__APPLE__)
++    dispatch_apply_f(reads.size(), dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), reads.data(), moe_fast_read_one);
++#else
++    for (size_t i = 0; i < reads.size(); ++i) {
++        moe_fast_read_one(reads.data(), i);
++    }
++#endif
++    for (const auto & r : reads) {
++        if (r.n == (size_t) -1) {
++            return false;
++        }
++    }
++    return true;
++}
++
++// the bank can be written by the CPU: a host buffer, or a Metal shared buffer (unified memory).
++// Metal reports its shared buffers as not host so ggml does not hand them to the CPU backend,
++// but their memory is ordinary host memory that the GPU reads in place.
++static bool moe_bank_cpu_writable(ggml_backend_buffer_t buf) {
++    if (ggml_backend_buffer_is_host(buf)) {
++        return true;
++    }
++    const char * name = ggml_backend_buffer_name(buf);
++    return name != nullptr && strncmp(name, "MTL", 3) == 0 && strstr(name, "_Private") == nullptr && ggml_backend_buffer_get_base(buf) != nullptr;
++}
++
++static bool moe_fast_read_enabled() {
++    static const bool on = [] {
++        const char * v = getenv("LLAMA_MOE_FAST_READ");
++        return v == nullptr || strcmp(v, "0") != 0;
++    }();
++    return on;
++}
++
+ struct moe_cache_lru {
+     static constexpr int   n_class  = 8; // floor(log2(1/(1 - 2^(-1/crf_half_life)))) = 7, class of CRF_max for half-life of 128
+     static constexpr float crf_half_life = 128.0f; // tokens
+@@ -935,6 +1006,8 @@ struct llama_moe_cache::impl {
+ 
+         // upload the missing experts, consecutive experts going to consecutive slots are uploaded together
+         size_t bytes = 0;
++        std::vector<moe_fast_read> reads;
++        bool synced = false;
+         for (size_t ip = 0; ip < l.experts.size(); ++ip) {
+             const ggml_tensor * w    = l.experts[ip];
+             ggml_tensor       * bank = g.banks[ip];
+@@ -944,7 +1017,34 @@ struct llama_moe_cache::impl {
+                 while (i + n < fills.size() && fills[i + n].expert == fills[i].expert + (int32_t) n && fills[i + n].slot == fills[i].slot + (int32_t) n) {
+                     n++;
+                 }
+-                ggml_backend_tensor_set_async(backend, bank, (const uint8_t *) w->data + fills[i].expert*expert_size, fills[i].slot*expert_size, n*expert_size);
++                const uint8_t * src = (const uint8_t *) w->data + fills[i].expert*expert_size;
++                size_t file_off = 0;
++                const int fd = moe_fast_read_enabled() && moe_bank_cpu_writable(bank->buffer) ? llama_mmap_locate(src, &file_off) : -1;
++                {
++                    static bool told = false;
++                    if (!told) {
++                        told = true;
++                        size_t probe = 0;
++                        LLAMA_LOG_INFO("moe cache: fast reads %s (bank on host: %d, weights mapped from a file: %d, bank buffer: %s)\n",
++                            fd >= 0 ? "ON" : "OFF", (int) moe_bank_cpu_writable(bank->buffer),
++                            llama_mmap_locate(src, &probe) >= 0, ggml_backend_buffer_name(bank->buffer));
++                    }
++                }
++                if (fd >= 0) {
++                    if (!synced) {
++                        // the slots are written by the CPU now, not in the backend queue: let the GPU finish with them first
++                        ggml_backend_synchronize(backend);
++                        synced = true;
++                    }
++                    uint8_t * dst = (uint8_t *) bank->data + fills[i].slot*expert_size;
++                    const size_t total = n*expert_size;
++                    const size_t piece = 1u << 20;
++                    for (size_t o = 0; o < total; o += piece) {
++                        reads.push_back({ fd, file_off + o, dst + o, std::min(piece, total - o) });
++                    }
++                } else {
++                    ggml_backend_tensor_set_async(backend, bank, src, fills[i].slot*expert_size, n*expert_size);
++                }
+                 bytes += n*expert_size;
+                 for (int k = 0; k < LLAMA_MOE_CACHE_SCALE_COUNT; ++k) {
+                     if (ggml_tensor * scale_bank = g.scale_banks[ip][k]) {
+@@ -958,6 +1058,11 @@ struct llama_moe_cache::impl {
+             }
+         }
+ 
++        if (!moe_fast_read_all(reads)) {
++            // the weights file is open and mapped, so a failed read means the disk itself failed
++            GGML_ABORT("moe cache: reading experts from the model file failed");
++        }
++
+         stats & st = ids.size() <= (size_t) 8*n_expert_used ? stats_small : stats_large;
+         st.hits   += n_hit;
+         st.misses += fills.size() + cpu.size();

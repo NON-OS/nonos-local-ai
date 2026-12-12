@@ -28,6 +28,15 @@ HOST = "127.0.0.1"
 PORT = int(os.environ.get("NONOS_LOCAL_PORT", "7777"))
 BACKEND_PORT = int(os.environ.get("NONOS_LOCAL_BACKEND_PORT", "8801"))
 SANDBOX = Path(os.environ.get("NONOS_LOCAL_SANDBOX", HOME / "workspace")).resolve()
+# "Tor only": nothing NØNOS LOCAL sends may leave this Mac except through Tor, and the Tor
+# switch stays on. Kept as a file so the download and build scripts honour it too.
+TOR_ONLY_FILE = HOME / "tor-only"
+
+
+def tor_only() -> bool:
+    return os.environ.get("NONOS_LOCAL_TOR_ONLY") == "1" or TOR_ONLY_FILE.exists()
+
+
 TOR_PROXY = os.environ.get("NONOS_LOCAL_TOR", "socks5h://127.0.0.1:9050")
 TOR_CONTROL_PORT = int(os.environ.get("NONOS_LOCAL_TOR_CONTROL", "9051"))
 

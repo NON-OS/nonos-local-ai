@@ -13,8 +13,30 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
+from sysinfo import memory, other_model_servers  # noqa: F401  memory is re-exported
 from config import BACKEND_PORT, HOME, HOST, MODELS, log, receipt
+
+
+def engine_binary(m: dict) -> str:
+    """Stock llama.cpp, or the NØNOS engine (engine/build.sh) for models bigger than memory."""
+    if m.get("engine") != "nonos":
+        return "llama-server"
+    b = HOME / "engine" / "bin" / "llama-server"
+    if not b.exists():
+        raise FileNotFoundError("this model needs the NØNOS engine: run engine/build.sh once")
+    return str(b)
+
+
+def moe_cache_mib(spec: dict) -> int:
+    """How much of the GPU's memory the expert cache gets, from this Mac's RAM.
+    Metal lets the GPU use about three quarters of RAM; the rest of the model, the context
+    and macOS need `reserve_gb` of that. Measured on 24 GB: 6 GB of cache runs, 8 GB can
+    run the GPU out of memory mid-answer. Never more than all the experts."""
+    ram_gb = int(subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True).stdout) / 2**30
+    gb = ram_gb * 0.75 - spec.get("reserve_gb", 12)
+    return int(max(1, min(gb, spec.get("experts_gb", gb))) * 1024)
 
 
 class Backend:
@@ -36,14 +58,16 @@ class Backend:
             return [str(HOME / "venv/bin/lamq"), "serve", str(path), "--host", HOST,
                     "--port", port, "--model-id", key]
         if m["kind"] == "llama":
-            ggufs = sorted(glob.glob(str(path / "*.gguf")))
-            if not ggufs:
+            ggufs = [str(path / m["file"])] if m.get("file") else sorted(glob.glob(str(path / "*.gguf")))
+            if not ggufs or not Path(ggufs[0]).exists():
                 raise FileNotFoundError(f"no .gguf in {path}")
             # split models: shard 1 opens the rest; extra flags (lazy SSD reads) come from models.json
-            args = m.get("args", ["-c", "32768"])
+            args = [a.replace("{model}", str(path)) for a in m.get("args", ["-c", "32768"])]
             if "-c" not in args:
                 args = [*args, "-c", "32768"]
-            return ["llama-server", "-m", ggufs[0], "-ngl", "99", *args,
+            if m.get("moe_cache"):
+                args = [*args, "--moe-cache-mib", str(moe_cache_mib(m["moe_cache"]))]
+            return [engine_binary(m), "-m", ggufs[0], "-ngl", "99", *args,
                     "--host", HOST, "--port", port, "--alias", key, "--no-webui"]
         if m["kind"] == "mlx":
             return [str(HOME / "venv/bin/mlx_lm.server"), "--model", str(path),
@@ -95,6 +119,12 @@ class Backend:
             if self.model == key and self.state == "ready" and self.proc and self.proc.poll() is None:
                 return
             self._stop_locked()
+            other = other_model_servers(BACKEND_PORT)
+            if other:
+                self.state, self.error = "error", (
+                    f"another model program is running (pid {', '.join(map(str, other))}) and holds the memory "
+                    f"{key} needs. Close it, then ask again.")
+                raise RuntimeError(self.error)
             # A server from an earlier run can hold the port for a few seconds while it exits.
             # Starting now would fail to bind, and the dying server would look "ready".
             for _ in range(30):
@@ -216,17 +246,3 @@ BACKEND = Backend()
 
 
 # ---------------------------------------------------------------- system
-
-
-def memory() -> dict:
-    total = int(subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True).stdout)
-    vm = subprocess.run(["vm_stat"], capture_output=True, text=True).stdout
-    page = int(re.search(r"page size of (\d+)", vm).group(1))
-
-    def pages(name: str) -> int:
-        m = re.search(rf"{name}:\s+(\d+)", vm)
-        return int(m.group(1)) if m else 0
-
-    used = (pages("Pages active") + pages("Pages wired down")
-            + pages("Pages occupied by compressor")) * page
-    return {"total_gb": round(total / 2**30, 1), "used_gb": round(used / 2**30, 1)}

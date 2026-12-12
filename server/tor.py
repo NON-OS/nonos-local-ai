@@ -14,7 +14,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from config import TOR_CONTROL_PORT, TOR_PROXY
+from config import TOR_CONTROL_PORT, TOR_PROXY, tor_only
 from safety import FetchRefused, url_host_refusal
 
 
@@ -110,7 +110,7 @@ class Tor:
     """Tor is a local SOCKS proxy (brew install tor). On or off, checked live."""
 
     def __init__(self) -> None:
-        self.enabled = os.environ.get("NONOS_LOCAL_TOR_ON", "1") == "1"
+        self.enabled = tor_only() or os.environ.get("NONOS_LOCAL_TOR_ON", "1") == "1"
         self.checked: dict = {"ok": False, "ip": "", "is_tor": False, "at": 0}
         self.control = TorControl()
         self._status_cache: dict = {}
@@ -130,7 +130,7 @@ class Tor:
         url_host_refusal. Through Tor the hostname is never resolved here
         (socks5h); direct mode resolves it once, refuses private addresses
         and pins curl to that address."""
-        via_tor = self.enabled if via_tor is None else via_tor
+        via_tor = True if tor_only() else (self.enabled if via_tor is None else via_tor)
         if via_tor and not self.running():
             raise RuntimeError("Tor is on but not running (brew services start tor); refusing to go direct")
         for _hop in range(6):
@@ -184,7 +184,8 @@ class Tor:
         return self.checked
 
     def status(self) -> dict:
-        return {"enabled": self.enabled, "running": self.running(), "proxy": TOR_PROXY, **self.checked}
+        return {"enabled": self.enabled or tor_only(), "tor_only": tor_only(), "running": self.running(),
+                "proxy": TOR_PROXY, **self.checked}
 
     def full_status(self, max_age: float = 60) -> dict:
         """GET /api/tor/status. The exit check always goes through Tor (never

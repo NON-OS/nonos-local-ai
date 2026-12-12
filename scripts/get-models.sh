@@ -29,6 +29,8 @@ for a in "$@"; do
   esac
 done
 [ ${#targets[@]} -eq 0 ] && targets=(qwen4u deepseek)
+# Tor only (set in the dashboard): never download directly
+[ -e "${NONOS_LOCAL_HOME:-$HOME/local-ai}/tor-only" ] || [ "${NONOS_LOCAL_TOR_ONLY:-}" = 1 ] && tor=1
 [ $dry = 1 ] || [ -x "$HF" ] || { echo "run scripts/install.sh first"; exit 1; }
 
 if [ $tor = 1 ]; then

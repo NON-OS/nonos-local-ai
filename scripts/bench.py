@@ -147,6 +147,12 @@ def main() -> None:
     ap.add_argument("extra", nargs="*", help="extra llama-server flags, after --")
     a = ap.parse_args()
     time.sleep(a.cool)
+    import sysinfo
+    busy = sysinfo.other_model_servers(PORT)
+    if busy:
+        raise SystemExit(f"another model is loaded (pid {', '.join(map(str, busy))}). Two big models do not fit "
+                         "together and the numbers would be wrong. Unload it first: the dashboard's UNLOAD, "
+                         "or curl -X POST 127.0.0.1:7777/api/unload")
     res = run(a.model, a.extra, a.label)
     res["machine"] = machine()
     res["at"] = time.strftime("%Y-%m-%d %H:%M")

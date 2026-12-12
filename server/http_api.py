@@ -13,12 +13,20 @@ from chat_routes import ChatRoutes
 import chats
 import power
 from chats import chat_vault
-from config import DEFAULT_MODEL, HOME, MODELS, SANDBOX, WEB, receipt
+from config import DEFAULT_MODEL, HOME, MODELS, SANDBOX, WEB, receipt, TOR_ONLY_FILE, tor_only
 from leaktest import leak_checks
 from sandbox import NET_MODES
 from signing import SIGNER
 from tor import TOR
 from v1 import V1Routes, v1_models
+
+
+def set_tor_only(on: bool) -> None:
+    if on:
+        TOR_ONLY_FILE.write_text("Everything NØNOS LOCAL sends goes through Tor. Delete this file to allow direct.\n")
+        TOR.enabled = True
+    else:
+        TOR_ONLY_FILE.unlink(missing_ok=True)
 
 
 class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
@@ -168,7 +176,11 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
             if path == "/api/tor/newnym":
                 return self._json(TOR.newnym())
             if path == "/api/tor":
+                if "tor_only" in body:
+                    set_tor_only(bool(body["tor_only"]))
                 if "enabled" in body:
+                    if not body["enabled"] and tor_only():
+                        return self._json({"error": "Tor only is on: turn it off first to allow direct connections"}, 409)
                     TOR.enabled = bool(body["enabled"])
                 if body.get("check"):
                     TOR.check()

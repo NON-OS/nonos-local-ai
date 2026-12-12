@@ -175,6 +175,8 @@ async function poll() {
     $("#footState").textContent = `127.0.0.1 // ${s.model ? s.model.toUpperCase() + " " + s.state.toUpperCase() : "NO MODEL LOADED"}`;
 
     $("#torOn").checked = s.tor.enabled;
+    $("#torOn").disabled = !!s.tor.tor_only;
+    $("#torOnly").checked = !!s.tor.tor_only;
     $("#torRun").textContent = s.tor.running ? "running" : "not running";
     $("#torRun").className = s.tor.running ? "ok" : "bad";
     $("#torBadge").textContent = !s.tor.running ? "OFF" : s.tor.enabled ? "ON" : "STANDBY";
@@ -214,6 +216,7 @@ async function torStatus() {
 }
 $("#unload").onclick = () => api("/api/unload", {});
 $("#torOn").onchange = (e) => api("/api/tor", { enabled: e.target.checked });
+$("#torOnly").onchange = (e) => api("/api/tor", { tor_only: e.target.checked }).then(poll);
 $("#torCheck").onclick = async () => {
   $("#torIp").textContent = "checking...";
   await api("/api/tor", { check: true });

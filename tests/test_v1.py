@@ -119,3 +119,41 @@ class Door(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TorOnly(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp(prefix="nl-tor-"))
+        self.patch = mock.patch.object(nl.config, "TOR_ONLY_FILE", self.home / "tor-only")
+        self.patch.start()
+        import http_api
+        self.api_patch = mock.patch.object(http_api, "TOR_ONLY_FILE", self.home / "tor-only")
+        self.api_patch.start()
+        self.was = nl.TOR.enabled
+
+    def tearDown(self):
+        self.patch.stop()
+        self.api_patch.stop()
+        nl.TOR.enabled = self.was
+
+    def test_lock_forces_tor_on(self):
+        import http_api
+        nl.TOR.enabled = False
+        http_api.set_tor_only(True)
+        self.assertTrue(nl.config.tor_only())
+        self.assertTrue(nl.TOR.enabled)
+        self.assertTrue(nl.TOR.status()["tor_only"])
+
+    def test_fetch_never_goes_direct_when_locked(self):
+        import http_api
+        http_api.set_tor_only(True)
+        with mock.patch.object(nl.TOR, "running", return_value=False):
+            with self.assertRaises(RuntimeError) as e:
+                nl.TOR.fetch("https://example.com", via_tor=False)
+        self.assertIn("refusing to go direct", str(e.exception))
+
+    def test_unlock(self):
+        import http_api
+        http_api.set_tor_only(True)
+        http_api.set_tor_only(False)
+        self.assertFalse(nl.config.tor_only())

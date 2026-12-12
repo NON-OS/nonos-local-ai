@@ -1,0 +1,53 @@
+"""The NØNOS engine: which binary runs a model, and how big its expert cache is on each Mac."""
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+# setdefault: whichever test module imports the server first picks the sandbox for all of them
+os.environ.setdefault("NONOS_LOCAL_SANDBOX", tempfile.mkdtemp(prefix="nl-sandbox-"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
+import backend  # noqa: E402
+
+
+def ram(gb):
+    out = mock.Mock(stdout=str(gb * 2**30))
+    return mock.patch.object(backend.subprocess, "run", return_value=out)
+
+
+class CacheSize(unittest.TestCase):
+    spec = {"reserve_gb": 12, "experts_gb": 33}
+
+    def test_24_gb_mac(self):
+        with ram(24):
+            self.assertEqual(backend.moe_cache_mib(self.spec), 6 * 1024)
+
+    def test_bigger_mac_gets_more(self):
+        with ram(48):
+            self.assertEqual(backend.moe_cache_mib(self.spec), 24 * 1024)
+
+    def test_never_more_than_all_experts(self):
+        with ram(128):
+            self.assertEqual(backend.moe_cache_mib(self.spec), 33 * 1024)
+
+    def test_small_mac_still_gets_a_cache(self):
+        with ram(16):
+            self.assertEqual(backend.moe_cache_mib(self.spec), 1024)
+
+
+class Binary(unittest.TestCase):
+    def test_stock_models_use_llama_server(self):
+        self.assertEqual(backend.engine_binary({}), "llama-server")
+
+    def test_engine_models_say_how_to_build_it(self):
+        with mock.patch.object(backend, "HOME", Path("/nonexistent")):
+            with self.assertRaises(FileNotFoundError) as e:
+                backend.engine_binary({"engine": "nonos"})
+        self.assertIn("engine/build.sh", str(e.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()
