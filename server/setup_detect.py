@@ -3,6 +3,7 @@ detect() also runs on Linux, so the tests run anywhere."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import platform
@@ -103,15 +104,11 @@ def detect(models_home: Path | None = None, catalog: dict | None = None) -> dict
                     break
         except OSError:
             pass
-        try:
+        with contextlib.suppress(ValueError, OSError, AttributeError):
             hw["mem_bytes"] = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
-        except (ValueError, OSError, AttributeError):
-            pass
         hw["p_cores"] = os.cpu_count()
-    try:
+    with contextlib.suppress(OSError):
         hw["disk_free_bytes"] = shutil.disk_usage(_existing(h)).free
-    except OSError:
-        pass
     hw["llama_server"] = shutil.which("llama-server") or (
         "/opt/homebrew/bin/llama-server" if Path("/opt/homebrew/bin/llama-server").exists() else None)
     hw["tor"] = shutil.which("tor") or ("/opt/homebrew/bin/tor" if Path("/opt/homebrew/bin/tor").exists() else None)

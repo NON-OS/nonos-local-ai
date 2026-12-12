@@ -161,7 +161,7 @@ def format_detect(hw: dict) -> str:
         f"chip        {hw.get('chip') or '?'}" + (f", {hw['gpu_cores']} GPU cores" if hw.get("gpu_cores") else ""),
         f"cpu         {cores or '?'}",
         f"memory      {round(hw['mem_bytes'] / GIB) if hw.get('mem_bytes') else '?'} GB",
-        f"system      " + (f"macOS {hw['macos']}" if hw.get("macos") else f"{hw.get('os')} {hw.get('arch')}"),
+        "system      " + (f"macOS {hw['macos']}" if hw.get("macos") else f"{hw.get('os')} {hw.get('arch')}"),
         f"disk free   {_gb((hw.get('disk_free_bytes') or 0) / GB)} on the volume of {hw.get('home')}",
         f"llama.cpp   {hw.get('llama_server') or 'missing'}",
         f"tor         {hw.get('tor') or 'missing'}",

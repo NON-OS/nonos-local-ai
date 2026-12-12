@@ -19,9 +19,10 @@ jobs:
           python-version: "3.12"
       - name: Install the one dependency
         run: pip install cryptography
-      - name: Syntax check
+      - name: Syntax and lint
         run: |
           python -m py_compile server/*.py
+          pip install ruff && ruff check server tests bench scripts
           node --check web/app.js
       - name: Run the suite
         run: python -m unittest discover -s tests -v

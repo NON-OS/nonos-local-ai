@@ -12,7 +12,7 @@ from unittest import mock
 
 os.environ.setdefault("NONOS_LOCAL_SANDBOX", tempfile.mkdtemp(prefix="nl-sandbox-"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
-import nonos_local as nl  # noqa: E402
+import nonos_local as nl
 
 
 def installed(*keys):
@@ -53,9 +53,8 @@ class PickModel(unittest.TestCase):
             self.assertEqual(nl.pick_model("qwen4u"), "deepseek")
 
     def test_nothing_installed(self):
-        with installed():
-            with self.assertRaises(FileNotFoundError):
-                nl.pick_model("qwen4u")
+        with installed(), self.assertRaises(FileNotFoundError):
+            nl.pick_model("qwen4u")
 
     def test_running_agent_keeps_its_model(self):
         nl.AGENT.jobs = {"a": {"model": "qwen4u", "done": False}}
@@ -78,9 +77,8 @@ class ModelFailure(unittest.TestCase):
     def test_error_mid_stream_is_reported_not_swallowed(self):
         b = nl.Backend()
         b.state = "ready"
-        with mock.patch.object(b, "stop"):
-            with self.assertRaises(RuntimeError) as e:
-                b._failed({"message": "Compute error."})
+        with mock.patch.object(b, "stop"), self.assertRaises(RuntimeError) as e:
+            b._failed({"message": "Compute error."})
         self.assertEqual(b.state, "error")
         self.assertIn("Compute error", str(e.exception))
 
@@ -147,9 +145,8 @@ class TorOnly(unittest.TestCase):
     def test_fetch_never_goes_direct_when_locked(self):
         import http_api
         http_api.set_tor_only(True)
-        with mock.patch.object(nl.TOR, "running", return_value=False):
-            with self.assertRaises(RuntimeError) as e:
-                nl.TOR.fetch("https://example.com", via_tor=False)
+        with mock.patch.object(nl.TOR, "running", return_value=False), self.assertRaises(RuntimeError) as e:
+            nl.TOR.fetch("https://example.com", via_tor=False)
         self.assertIn("refusing to go direct", str(e.exception))
 
     def test_unlock(self):

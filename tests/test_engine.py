@@ -10,8 +10,8 @@ from unittest import mock
 # setdefault: whichever test module imports the server first picks the sandbox for all of them
 os.environ.setdefault("NONOS_LOCAL_SANDBOX", tempfile.mkdtemp(prefix="nl-sandbox-"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
-import backend  # noqa: E402
-import engine  # noqa: E402
+import backend
+import engine
 
 
 def ram(gb):
@@ -46,9 +46,8 @@ class Binary(unittest.TestCase):
         self.assertEqual(backend.engine_binary({}), "llama-server")
 
     def test_engine_models_say_how_to_build_it(self):
-        with mock.patch.object(engine, "HOME", Path("/nonexistent")):
-            with self.assertRaises(FileNotFoundError) as e:
-                backend.engine_binary({"engine": "nonos"})
+        with mock.patch.object(engine, "HOME", Path("/nonexistent")), self.assertRaises(FileNotFoundError) as e:
+            backend.engine_binary({"engine": "nonos"})
         self.assertIn("engine/build.sh", str(e.exception))
 
 

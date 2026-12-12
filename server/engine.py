@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import json
 import subprocess
+import time
+import urllib.request
 
 from config import HOME
 
@@ -34,17 +38,12 @@ WARM_PROMPT = ("Explain in a few sentences how a lighthouse keeper would prepare
 def warm_up(port: int, key: str, tokens: int = 96) -> float:
     """One short answer right after loading. It reads the weights every token needs and fills the expert
     cache, so the user's first question does not pay for them. Returns the seconds it took."""
-    import json
-    import time
-    import urllib.request
     body = json.dumps({"model": key, "messages": [{"role": "user", "content": WARM_PROMPT}],
                        "max_tokens": tokens, "temperature": 0,
                        "chat_template_kwargs": {"enable_thinking": False}}).encode()
     req = urllib.request.Request(f"http://127.0.0.1:{port}/v1/chat/completions", data=body,
                                  headers={"content-type": "application/json"})
     t0 = time.time()
-    try:
+    with contextlib.suppress(Exception):   # a failed warm-up only means a slower first answer
         urllib.request.urlopen(req, timeout=300).read()
-    except Exception:
-        pass   # a failed warm-up only means a slower first answer
     return time.time() - t0

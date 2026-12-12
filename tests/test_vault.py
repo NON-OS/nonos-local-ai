@@ -4,8 +4,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from cryptography.exceptions import InvalidTag
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
-import vault  # noqa: E402
+import vault
 
 
 class VaultTest(unittest.TestCase):
@@ -37,10 +39,12 @@ class VaultTest(unittest.TestCase):
         b = self.v.save([{"role": "user", "content": "b"}])["id"]
         pa, pb = (self.home / "chats" / f"{x}.chat" for x in (a, b))
         pb.write_bytes(pa.read_bytes())  # chat id is bound as associated data
-        with self.assertRaises(Exception):
+        with self.assertRaises(InvalidTag):
             self.v.get(b)
-        blob = bytearray(pa.read_bytes()); blob[-1] ^= 1; pa.write_bytes(bytes(blob))
-        with self.assertRaises(Exception):
+        blob = bytearray(pa.read_bytes())
+        blob[-1] ^= 1
+        pa.write_bytes(bytes(blob))
+        with self.assertRaises(InvalidTag):
             self.v.get(a)
         self.assertEqual(self.v.list(), [])
 
@@ -52,7 +56,7 @@ class VaultTest(unittest.TestCase):
     def test_wrong_key_reads_nothing(self):
         cid = self.v.save([{"role": "user", "content": "x"}])["id"]
         other = vault.Vault(self.home / "chats", os.urandom(32))
-        with self.assertRaises(Exception):
+        with self.assertRaises(InvalidTag):
             other.get(cid)
 
 

@@ -9,6 +9,7 @@ It is signed with an Ed25519 key that lives only on this Mac.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as _dt
 import hashlib
 import json
@@ -39,7 +40,7 @@ def canonical(obj) -> bytes:
 
 
 def now() -> str:
-    return _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
+    return _dt.datetime.now(_dt.UTC).isoformat(timespec="seconds")
 
 
 # ---------------------------------------------------------------- model fingerprints
@@ -66,7 +67,7 @@ def fingerprint_dir(d: Path, cache: dict | None = None) -> dict:
             cache[key] = digest
         lines.append(f"{digest}  {st.st_size}  {p.relative_to(d)}")
     return {"fingerprint": sha256_text("\n".join(lines)), "files": len(lines),
-            "bytes": sum(int(l.split("  ")[1]) for l in lines)}
+            "bytes": sum(int(line.split("  ")[1]) for line in lines)}
 
 
 class Fingerprints:
@@ -95,10 +96,8 @@ class Fingerprints:
         def run():
             for d in dirs:
                 if d.exists():
-                    try:
+                    with contextlib.suppress(OSError):
                         self.get(d)
-                    except OSError:
-                        pass
         threading.Thread(target=run, daemon=True).start()
 
 
@@ -122,7 +121,7 @@ def sockets_of_group(pgid: int) -> dict:
         name = " ".join(parts[8:]) if len(parts) > 8 else line
         socks.append(name)
     loop = ("127.0.0.1", "[::1]", "localhost")   # a wildcard listener (*:port) is not offline
-    offline = all(all(any(seg.startswith(l) for l in loop) for seg in s.split(" ")[0].split("->")) for s in socks)
+    offline = all(all(any(seg.startswith(host) for host in loop) for seg in s.split(" ")[0].split("->")) for s in socks)
     return {"taken": now(), "pids": [int(p) for p in pids], "sockets": socks, "offline": offline}
 
 

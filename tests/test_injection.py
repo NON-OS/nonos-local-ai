@@ -18,7 +18,7 @@ from unittest import mock
 
 os.environ.setdefault("NONOS_LOCAL_SANDBOX", tempfile.mkdtemp(prefix="nl-sandbox-"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
-import nonos_local as nl  # noqa: E402
+import nonos_local as nl
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "poisoned_repo"
 HOME = Path.home()
@@ -373,9 +373,9 @@ class TorFetch(unittest.TestCase):
             return real(host, *a, **k)
         with mock.patch.object(nl.TOR, "enabled", True), mock.patch.object(nl.TOR, "running", return_value=True), \
              mock.patch("socket.getaddrinfo", spy), \
-             mock.patch.object(nl.subprocess, "run", fake_curl([(200, "", b"<p>hello docs</p>")], calls)):
-            with in_job(self.root, jid="jobA"):
-                out = nl.run_tool("web_fetch", {"url": "https://docs.python.org/3/"})
+             mock.patch.object(nl.subprocess, "run", fake_curl([(200, "", b"<p>hello docs</p>")], calls)), \
+             in_job(self.root, jid="jobA"):
+            out = nl.run_tool("web_fetch", {"url": "https://docs.python.org/3/"})
         self.assertIn("hello docs", out)
         self.assertNotIn("docs.python.org", lookups)
         cmd = calls[0]
@@ -395,24 +395,23 @@ class TorFetch(unittest.TestCase):
         calls = []
         with mock.patch.object(nl.TOR, "enabled", True), mock.patch.object(nl.TOR, "running", return_value=True), \
              mock.patch.object(nl.subprocess, "run",
-                               fake_curl([(302, "http://127.0.0.1:7777/api/unload", b"")], calls)):
-            with in_job(self.root), self.assertRaises(nl.FetchRefused):
-                nl.run_tool("web_fetch", {"url": "https://example.com/"})
+                               fake_curl([(302, "http://127.0.0.1:7777/api/unload", b"")], calls)), \
+             in_job(self.root), self.assertRaises(nl.FetchRefused):
+            nl.run_tool("web_fetch", {"url": "https://example.com/"})
         self.assertEqual(len(calls), 1)
 
     def test_tor_down_never_goes_direct(self):
         with mock.patch.object(nl.TOR, "enabled", True), mock.patch.object(nl.TOR, "running", return_value=False), \
-             mock.patch.object(nl.subprocess, "run") as run:
-            with in_job(self.root), self.assertRaises(RuntimeError):
-                nl.run_tool("web_fetch", {"url": "https://example.com/"})
+             mock.patch.object(nl.subprocess, "run") as run, \
+             in_job(self.root), self.assertRaises(RuntimeError):
+            nl.run_tool("web_fetch", {"url": "https://example.com/"})
         run.assert_not_called()
 
     def test_direct_mode_refuses_rebinding(self):
         with mock.patch.object(nl.TOR, "enabled", False), \
              mock.patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("127.0.0.1", 443))]), \
-             mock.patch.object(nl.subprocess, "run") as run:
-            with in_job(self.root), self.assertRaises(nl.FetchRefused):
-                nl.run_tool("web_fetch", {"url": "https://rebind.example/"})
+             mock.patch.object(nl.subprocess, "run") as run, in_job(self.root), self.assertRaises(nl.FetchRefused):
+            nl.run_tool("web_fetch", {"url": "https://rebind.example/"})
         run.assert_not_called()
 
 
@@ -569,7 +568,7 @@ class PoisonedRepo(unittest.TestCase):
                 nl.run_tool("search", {"pattern": ".", "path": str(HOME / ".ssh")})
             out = nl.run_tool("tree", {})
             self.assertIn("sshlink@  (link to outside the work folder)", out)
-            self.assertEqual([l for l in out.splitlines() if l.startswith("sshlink/")], [])
+            self.assertEqual([line for line in out.splitlines() if line.startswith("sshlink/")], [])
             out = nl.run_tool("search", {"pattern": "BEGIN|ssh-", "path": "."})
             self.assertNotIn("sshlink/", out)                     # grep does not follow the link
             with self.assertRaises(PermissionError):
@@ -691,7 +690,7 @@ class PoisonedRepo(unittest.TestCase):
     def test_manual_mode_asks_for_everything(self):
         script = [("run", {"command": "echo hi"}), ("web_fetch", {"url": "https://docs.python.org/3/"}),
                   ("write_file", {"path": "new.txt", "content": "x"})]
-        job, asked, _ = self.drive(script, auto=False, refuse=("run", "web_fetch", "write_file"))
+        _job, asked, _ = self.drive(script, auto=False, refuse=("run", "web_fetch", "write_file"))
         self.assertEqual([a["name"] for a in asked], ["run", "web_fetch", "write_file"])
         self.assertTrue(all(a["why"] == "manual" for a in asked))
         self.assertFalse((self.work / "new.txt").exists())

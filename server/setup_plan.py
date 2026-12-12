@@ -26,11 +26,11 @@ from pathlib import Path
 # Run as a script with python -I, which leaves this folder off sys.path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from setup_detect import (BANDWIDTH, CATALOG, DISK_HEADROOM_GB, GB, GIB, HEADROOM_GB,  # noqa: E402,F401
+from setup_detect import (BANDWIDTH, CATALOG, DISK_HEADROOM_GB, GB, GIB, HEADROOM_GB,  # noqa: F401
                           HEADROOM_SMALL_GB, MAX_MODELS, MODELS_JSON, ROOT, VERIFIED, by_id, detect,
                           home, installed, load_catalog)
-from setup_fit import chip_family, disk_gb, format_detect, format_plan, plan, plan_json, speed  # noqa: E402,F401
-from setup_models import merge_models, register, registry_entry, verify  # noqa: E402,F401
+from setup_fit import chip_family, disk_gb, format_detect, format_plan, plan, plan_json, speed  # noqa: F401
+from setup_models import merge_models, register, registry_entry, verify  # noqa: F401
 
 
 # ---------------------------------------------------------------- CLI

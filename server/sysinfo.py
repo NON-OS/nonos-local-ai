@@ -19,9 +19,9 @@ def other_model_servers(our_port: int) -> list[int]:
     for line in out.splitlines():
         pid, _, cmd = line.strip().partition(" ")
         prog = os.path.basename(cmd.split(" ", 1)[0])
-        if prog in ("llama-server", "ollama", "mlx_lm.server", "lms") or "ollama runner" in cmd:
-            if f"--port {our_port}" not in cmd:
-                pids.append(int(pid))
+        ours = f"--port {our_port}" in cmd
+        if (prog in ("llama-server", "ollama", "mlx_lm.server", "lms") or "ollama runner" in cmd) and not ours:
+            pids.append(int(pid))
     return pids
 
 

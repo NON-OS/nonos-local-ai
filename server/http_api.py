@@ -79,7 +79,7 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                 "model": BACKEND.model, "state": BACKEND.state, "error": BACKEND.error,
                 "model_rss_gb": round(BACKEND.rss_gb(), 1), "tok_s": round(BACKEND.last_tok_s, 1),
                 "memory": memory(), "tor": TOR.status(), "sandbox": str(SANDBOX),
-                "chats_key": chats.KEY_WHERE, "power": power.cached_status(),
+                "chats_key": chats.STORE.key_where, "power": power.cached_status(),
             })
         if path == "/api/models":
             out = {}
@@ -159,8 +159,9 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                 net = str(body.get("net", "off"))
                 if net not in NET_MODES:
                     return self._json({"error": f"net must be one of {list(NET_MODES)}"}, 400)
-                jid = AGENT.start(body["task"], body.get("model", DEFAULT_MODEL), bool(body.get("auto")),
-                                  int(body.get("max_steps", 40)), body.get("folder", "").strip(), net)
+                jid = AGENT.start(body["task"], body.get("model", DEFAULT_MODEL), auto=bool(body.get("auto")),
+                                  max_steps=int(body.get("max_steps", 40)), folder=body.get("folder", "").strip(),
+                                  net=net)
                 return self._json({"id": jid, "folder": str(AGENT.jobs[jid]["root"])})
             if path == "/api/agent/undo":
                 return self._json({"ok": True, "text": AGENT.undo(body["id"])})

@@ -30,7 +30,7 @@ import time
 import urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "server"))
-import power  # noqa: E402
+import power
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HOME = pathlib.Path(os.environ.get("NONOS_LOCAL_HOME", pathlib.Path.home() / "local-ai"))
@@ -83,8 +83,8 @@ def run(model: str, extra: list[str], label: str) -> dict:
     cmd = ["llama-server", "-m", gguf, "-ngl", "99", *base, *extra,
            "--host", "127.0.0.1", "--port", str(PORT), "--no-webui"]
     (ROOT / "bench").mkdir(exist_ok=True)
-    log = open(ROOT / "bench" / f"{label}.log", "w")
-    proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
+    with open(ROOT / "bench" / f"{label}.log", "w") as log:   # the server keeps its own copy of the handle
+        proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
     try:
         load_s = wait_ready(proc)
         chat([{"role": "user", "content": "Say ok."}], 4)  # warm the weights in

@@ -3,6 +3,7 @@ one fetch path every web read goes through."""
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import os
@@ -80,10 +81,8 @@ class TorControl:
             else:
                 raise RuntimeError("control port needs a password or SAFECOOKIE; not supported")
             out = [ask(c) for c in cmds]
-            try:
+            with contextlib.suppress(Exception):
                 ask("QUIT")
-            except Exception:
-                pass
             return out
 
     def bootstrap(self) -> int | None:

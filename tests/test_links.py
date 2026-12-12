@@ -6,7 +6,7 @@ from pathlib import Path
 
 os.environ.setdefault("NONOS_LOCAL_SANDBOX", "/tmp/nonos-test-sandbox")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
-from chat_routes import links_in  # noqa: E402
+from chat_routes import links_in
 
 
 class Links(unittest.TestCase):

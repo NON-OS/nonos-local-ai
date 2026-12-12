@@ -113,7 +113,7 @@ class EnergyMeter:
                 self.samples.append(p["watts"])
             self._stop.wait(self.every)
 
-    def start(self) -> "EnergyMeter":
+    def start(self) -> EnergyMeter:
         self.t0 = time.time()
         self._t = threading.Thread(target=self._loop, daemon=True)
         self._t.start()

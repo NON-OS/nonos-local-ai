@@ -7,20 +7,24 @@ import threading
 from config import HOME, log, vault
 
 
-_VAULT = None
-KEY_WHERE = ""
-_VAULT_LOCK = threading.Lock()
-
-
-def chat_vault():
+class _ChatStore:
     """The encrypted chat store, opened on first use (the key comes from the Keychain)."""
-    global _VAULT, KEY_WHERE
-    if vault is None:
-        raise RuntimeError("chat history needs the cryptography package")
-    with _VAULT_LOCK:
-        if _VAULT is None:
-            key, where = vault.load_key(HOME)
-            _VAULT = vault.Vault(HOME / "chats", key)
-            KEY_WHERE = where
-            log(f"chat history: encrypted, key in the {where}")
-        return _VAULT
+
+    def __init__(self) -> None:
+        self.vault = None
+        self.key_where = ""
+        self.lock = threading.Lock()
+
+    def open(self):
+        if vault is None:
+            raise RuntimeError("chat history needs the cryptography package")
+        with self.lock:
+            if self.vault is None:
+                key, self.key_where = vault.load_key(HOME)
+                self.vault = vault.Vault(HOME / "chats", key)
+                log(f"chat history: encrypted, key in the {self.key_where}")
+            return self.vault
+
+
+STORE = _ChatStore()
+chat_vault = STORE.open

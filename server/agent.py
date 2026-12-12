@@ -70,7 +70,8 @@ class Agent:
         self.jobs[jid] = job
         return job
 
-    def start(self, task: str, model: str, auto: bool, max_steps: int = 40, folder: str = "", net: str = "off") -> str:
+    def start(self, task: str, model: str, *, auto: bool = False, max_steps: int = 40, folder: str = "",
+              net: str = "off") -> str:
         work = project_folder(folder) if folder else fresh_folder(task)
         cutoff = time.time() - 3600
         for jid in [j for j, v in self.jobs.items() if v["done"] and v["events"] and v["events"][-1]["t"] < cutoff]:
@@ -185,7 +186,7 @@ class Agent:
                 result, hidden = redact(result)
                 if hidden:
                     self.emit(job, "redacted", name=name, count=hidden)
-                if not name == "web_fetch":
+                if name != "web_fetch":
                     job["seen"] = (job["seen"] + "\n" + result)[-2_000_000:]
                     _LOCAL.seen = job["seen"]
                 if not job["tainted"]:
@@ -207,8 +208,8 @@ class Agent:
                 # out of steps: one last turn without tools, so the user gets a report and not just a stop
                 msgs.append({"role": "user", "content": "No steps left. Reply DONE: with what works, what does not "
                              "yet, and the exact next step."})
-                last = "".join(p for k, p in BACKEND.stream(job["model"], msgs, max_tokens=1024, temperature=0.2,
-                                                            stop_flag=job["stop"], think=False) if k == "text")
+                last = BACKEND.complete(job["model"], msgs, max_tokens=1024, temperature=0.2,
+                                        stop_flag=job["stop"], think=False)
                 self.emit(job, "final", text=f"stopped after {max_steps} steps. " + last.split("DONE:", 1)[-1].strip())
             try:
                 changed = cps.git("diff", "--stat", start_commit).strip()

@@ -5,7 +5,6 @@ from __future__ import annotations
 import glob
 import json
 import os
-import re
 import signal
 import socket
 import subprocess
@@ -15,7 +14,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from engine import engine_binary, moe_cache_mib, warm_up  # noqa: F401  re-exported for tests
+from engine import engine_binary, moe_cache_mib, warm_up
 from sysinfo import footprint_gb, memory, other_model_servers  # noqa: F401  memory is re-exported
 from config import BACKEND_PORT, HOME, HOST, MODELS, log, receipt
 
@@ -151,7 +150,7 @@ class Backend:
         except Exception:
             return 0.0
 
-    def stream(self, key: str, messages: list[dict], max_tokens: int = 4096,
+    def stream(self, key: str, messages: list[dict], *, max_tokens: int = 4096,
                temperature: float = 0.6, stop_flag: threading.Event | None = None,
                think: bool = True, tools: list | None = None):
         """Yield ("text"|"think", piece) from the loaded model, streaming.

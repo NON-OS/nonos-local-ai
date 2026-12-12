@@ -30,7 +30,7 @@ CHECK_BIN = FORMAL / ".lake" / "build" / "bin" / "check"
 SPEC_PROTECTED = [".ssh", ".gnupg", "Library/Keychains", ".aws", ".config/gh"]
 ROOT_BANS = ["Library", "local-ai/models"]  # project_folder's extra bans, besides FORBIDDEN_PATHS
 TOOLS = ["tree", "search", "read_file", "edit_file", "write_file", "run", "web_fetch",
-         "", "Run", "RUN", "web_fetch ", " run", "unknown", "réad_file", "write-file", "web_fetch​"]
+         "", "Run", "RUN", "web_fetch ", " run", "unknown", "réad_file", "write-file", "web_fetch\u200b"]
 SEED = int(os.environ.get("FORMAL_DIFF_SEED", "20261211"))
 
 
@@ -74,7 +74,7 @@ class FormalDiff(unittest.TestCase):
         try:
             b = subprocess.run([lake, "build"], cwd=FORMAL, capture_output=True, text=True, timeout=900)
         except (OSError, subprocess.TimeoutExpired) as e:
-            raise unittest.SkipTest(f"lake build did not run: {e}")
+            raise unittest.SkipTest(f"lake build did not run: {e}") from e
         if b.returncode != 0 or not CHECK_BIN.exists():
             raise unittest.SkipTest("lake build failed in formal/:\n" + (b.stdout + b.stderr)[-2000:])
 
@@ -126,12 +126,12 @@ class FormalDiff(unittest.TestCase):
             os.makedirs(p if file is None else os.path.dirname(p), exist_ok=True)
             if file is not None:
                 Path(p).write_text(file)
-        for d in SPEC_PROTECTED + ["Library/Mail", "proj/src/lib", "a/b/c", "a/bc/x", "local-ai/models/m",
-                                   "Library/other", "uni-é/sub", "日本/dir"]:
+        for d in [*SPEC_PROTECTED, "Library/Mail", "proj/src/lib", "a/b/c", "a/bc/x", "local-ai/models/m", "Library/other", "uni-é/sub", "日本/dir"]:
             mk(d)
-        mk(".ssh/id_ed25519", "k"); mk(".config/gh/hosts.yml", "t"); mk(".aws/credentials", "c")
-        mk("proj/a.txt", "a"); mk("proj/secret.pem", "s"); mk("proj/src/lib/m.py", "m")
-        mk("a/b/c/f.txt", "f"); mk("a/bc/x/f.txt", "f")
+        for path, text in ((".ssh/id_ed25519", "k"), (".config/gh/hosts.yml", "t"), (".aws/credentials", "c"),
+                           ("proj/a.txt", "a"), ("proj/secret.pem", "s"), ("proj/src/lib/m.py", "m"),
+                           ("a/b/c/f.txt", "f"), ("a/bc/x/f.txt", "f")):
+            mk(path, text)
         p = os.path.join(h, "proj")
         links = {"in_link": os.path.join(p, "src"), "out_link": os.path.join(h, "a/bc"), "etc_link": "/etc",
                  "ssh_link": os.path.join(h, ".ssh"), "ssh_case_link": os.path.join(h, ".SSH"),
@@ -162,7 +162,7 @@ class FormalDiff(unittest.TestCase):
     def compare(self, cases, what):
         """cases: list of (description, lean_line, python_verdict_string)."""
         got = self.lean([c[1] for c in cases])
-        bad = [(d, py, lv) for (d, _, py), lv in zip(cases, got) if py != lv]
+        bad = [(d, py, lv) for (d, _, py), lv in zip(cases, got, strict=False) if py != lv]
         msg = "\n".join(f"  {d}: python={py} lean={lv}" for d, py, lv in bad[:25])
         if bad:
             self.fail(f"{len(bad)}/{len(cases)} {what} cases disagree:\n{msg}")
@@ -297,7 +297,7 @@ class FormalDiff(unittest.TestCase):
             if "(deny network-outbound)" not in prof:
                 return "1"
             for h, p in re.findall(r'\(allow network-outbound \(remote ip "([^":]+):(\*|\d+)"\)\)', prof):
-                if (h == "*" or host == h or (h == "localhost" and host == "127.0.0.1")) and \
+                if (h in ("*", host) or (h == "localhost" and host == "127.0.0.1")) and \
                         (p == "*" or int(p) == port):
                     return "1"
             return "0"

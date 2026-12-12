@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -54,10 +55,8 @@ def verify(m: dict, models_home: Path, log=print) -> bool:
             continue
         cache[f["name"]] = {"sha256": got, "bytes": st.st_size, "mtime": st.st_mtime}
         log(f"  ok       {f['name']}")
-    try:
+    with contextlib.suppress(OSError):
         cache_file.write_text(json.dumps(cache, indent=1))
-    except OSError:
-        pass
     return good
 
 
@@ -80,7 +79,7 @@ def merge_models(existing: dict, entries: dict, default: str | None = None) -> d
     return merged
 
 
-def register(ids: list[str], catalog: dict, default: str | None = None,
+def register(ids: list[str], catalog: dict, *, default: str | None = None,
              path: Path = MODELS_JSON, dry_run: bool = False, log=print) -> dict:
     cat = by_id(catalog)
     existing = json.loads(path.read_text()) if path.exists() else {}

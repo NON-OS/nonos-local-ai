@@ -12,6 +12,7 @@ web tool and the Tor check, and both go through Tor when Tor is on.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import threading
@@ -25,24 +26,24 @@ from pathlib import Path
 # Started with python -I, which leaves the script's folder off sys.path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import config        # noqa: E402  settings, paths, the optional receipt and vault modules
-import safety        # noqa: E402  approval, taint, URL checks, redaction, fences
-import tor           # noqa: E402  Tor proxy, control port, the one fetch path
-import sandbox       # noqa: E402  work folders, path checks, the seatbelt profile
-import tools         # noqa: E402  the agent's tools
-import leaktest      # noqa: E402  POST /api/tor/leaktest
-import backend       # noqa: E402  the one model process
-import signing       # noqa: E402  receipts and model fingerprints
-import chats         # noqa: E402  the encrypted chat history
-import prompts       # noqa: E402  system prompts and tool schemas
-import agent         # noqa: E402  the agent loop
-import v1            # noqa: E402  the OpenAI-compatible /v1 door
-import chat_routes   # noqa: E402  /api/chat and /api/council
-import http_api      # noqa: E402  the request handler
-from backend import BACKEND                                    # noqa: E402
-from config import HOME, HOST, MODELS, PORT, SANDBOX, log      # noqa: E402
-from http_api import Handler                                   # noqa: E402
-from signing import FINGERPRINTS, SIGNER, model_dir            # noqa: E402
+import config        # settings, paths, the optional receipt and vault modules
+import safety        # approval, taint, URL checks, redaction, fences
+import tor           # Tor proxy, control port, the one fetch path
+import sandbox       # work folders, path checks, the seatbelt profile
+import tools         # the agent's tools
+import leaktest      # POST /api/tor/leaktest
+import backend       # the one model process
+import signing       # receipts and model fingerprints
+import chats         # the encrypted chat history
+import prompts       # system prompts and tool schemas
+import agent         # the agent loop
+import v1            # the OpenAI-compatible /v1 door
+import chat_routes   # /api/chat and /api/council
+import http_api      # the request handler
+from backend import BACKEND
+from config import HOME, HOST, MODELS, PORT, SANDBOX, log
+from http_api import Handler
+from signing import FINGERPRINTS, SIGNER, model_dir
 
 PARTS = (config, safety, tor, sandbox, tools, leaktest, backend, signing, chats,
          prompts, agent, v1, chat_routes, http_api)
@@ -119,10 +120,8 @@ def main() -> None:
         # and a model may be loading under that lock.
         proc = BACKEND.proc
         if proc and proc.poll() is None:
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 os.killpg(proc.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
         os._exit(0)
 
     signal.signal(signal.SIGTERM, shutdown)

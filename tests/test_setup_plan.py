@@ -8,13 +8,13 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
-import setup_plan as sp  # noqa: E402
+import setup_plan as sp
 
 CATALOG = sp.load_catalog()
 GIB = 1 << 30
 
 
-def mac(ram_gb, disk_gb=500, chip="Apple M5", macos="26.6", apple_silicon=True, installed=()):
+def mac(ram_gb, *, disk_gb=500, chip="Apple M5", macos="26.6", apple_silicon=True, installed=()):
     return {
         "os": "Darwin", "arch": "arm64", "chip": chip, "apple_silicon": apple_silicon,
         "mem_bytes": ram_gb * GIB, "macos": macos, "disk_free_bytes": int(disk_gb * 1e9),

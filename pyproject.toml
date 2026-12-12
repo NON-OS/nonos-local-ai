@@ -1,0 +1,26 @@
+[project]
+name = "nonos-local"
+version = "0.3.0"
+description = "Private local AI for Apple Silicon Macs: chat, council and a sandboxed coding agent, with no cloud."
+requires-python = ">=3.12"
+dependencies = ["cryptography"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+src = ["server"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "SIM", "PL", "RUF"]
+ignore = [
+  "E501",     # long lines: wrapped by hand where it reads better
+  "E402",     # server modules are run as scripts, imports follow sys.path setup
+  "PLR2004",  # literal numbers: sizes and limits read best in place
+  "PLR0911", "PLR0912", "PLR0913", "PLR0915",  # branch-heavy handlers are kept flat on purpose
+  "PLC0415",  # lazy imports keep startup fast
+  "RUF001", "RUF002", "RUF003",  # Ø, ·, → and friends are part of the product text
+  "PLW1510",  # subprocess.run: callers read returncode and report it instead of raising
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["RUF012"]  # fixed tables of test cases as class attributes

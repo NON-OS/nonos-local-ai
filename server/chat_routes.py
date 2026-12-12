@@ -3,6 +3,7 @@ signing a receipt for each answer."""
 
 from __future__ import annotations
 
+import contextlib
 import re
 import urllib.parse
 import threading
@@ -56,7 +57,7 @@ class ChatRoutes:
                 for url in links_in(messages[-1].get("content", "")):
                     self._sse({"kind": "status", "text": f"reading {url} {'through Tor' if TOR.enabled else 'directly'}"})
                     text, err, raw = "", "", b""
-                    for attempt in range(2):          # Tor circuits fail now and then; one retry, same circuit group
+                    for _ in range(2):                  # Tor circuits fail now and then; one retry, same circuit group
                         try:
                             raw = TOR.fetch(url, timeout=40, isolation=isolation)
                             text = strip_html(raw.decode("utf-8", "replace"))[:12000]
@@ -112,10 +113,8 @@ class ChatRoutes:
         except (BrokenPipeError, ConnectionResetError):
             stop.set()
         except Exception as e:
-            try:
+            with contextlib.suppress(OSError):
                 self._sse({"kind": "error", "text": str(e)})
-            except OSError:
-                pass
 
     def _council(self, body: dict) -> None:
         """Fast model drafts, strong model reviews and writes the answer."""
@@ -131,14 +130,12 @@ class ChatRoutes:
                     self._sse({"kind": "draft", "text": piece})
             self._sse({"kind": "status", "text": f"swapping to {judge} for review"})
             request = msgs[-1]["content"]
-            review = msgs[:-1] + [{"role": "user", "content": COUNCIL_REVIEW.format(request=request, draft=draft)}]
+            review = [*msgs[:-1], {"role": "user", "content": COUNCIL_REVIEW.format(request=request, draft=draft)}]
             for kind, piece in BACKEND.stream(judge, review, max_tokens=4096):
                 self._sse({"kind": kind, "text": piece})
             self._sse({"kind": "done", "tok_s": round(BACKEND.last_tok_s, 1)})
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as e:
-            try:
+            with contextlib.suppress(OSError):
                 self._sse({"kind": "error", "text": str(e)})
-            except OSError:
-                pass

@@ -9,7 +9,7 @@ from pathlib import Path
 # setdefault: whichever test module imports nonos_local first picks the sandbox for all of them
 SANDBOX = os.environ.setdefault("NONOS_LOCAL_SANDBOX", tempfile.mkdtemp(prefix="nl-sandbox-"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
-import nonos_local as nl  # noqa: E402
+import nonos_local as nl
 
 
 class Sandbox(unittest.TestCase):
@@ -55,7 +55,8 @@ class Sandbox(unittest.TestCase):
         (d / "f.txt").write_text("one")
         cp = nl.Checkpoints(d)
         c = cp.snap("before")
-        (d / "f.txt").write_text("two"); (d / "new.txt").write_text("x")
+        (d / "f.txt").write_text("two")
+        (d / "new.txt").write_text("x")
         cp.restore(c)
         self.assertEqual((d / "f.txt").read_text(), "one")
         self.assertFalse((d / "new.txt").exists())
@@ -144,4 +145,5 @@ class FreshFolderTest(unittest.TestCase):
             self.assertIn("write-a-cli-that-converts", a.name)
             self.assertEqual(list(a.iterdir()), [])
         finally:
-            a.rmdir(); b.rmdir()
+            a.rmdir()
+            b.rmdir()
