@@ -1,7 +1,8 @@
 """Differential test: the Lean model in formal/ against the Python policy.
 
 Generates a few thousand random and adversarial cases, runs each through the
-pure Python functions in server/nonos_local.py and through the Lean
+pure Python functions (server/sandbox.py and server/safety.py, loaded
+through server/nonos_local.py) and through the Lean
 executable (formal/.lake/build/bin/check diff), and asserts the verdicts
 agree. Skips cleanly if `lake` is missing, the Lean build fails, or the
 Python functions are not there yet.
@@ -86,6 +87,11 @@ class FormalDiff(unittest.TestCase):
         with env(HOME=cls.home, NONOS_LOCAL_HOME=os.path.join(cls.tmp, "nlhome"),
                  NONOS_LOCAL_SANDBOX=os.path.join(cls.tmp, "sandbox"),
                  NONOS_LOCAL_PROTECT=None, NONOS_LOCAL_TOR=None):
+            # nonos_local imports its parts (config, sandbox, ...) by name. Set aside any
+            # copies other test modules already imported, so the parts read the fake env
+            # too, and put them back afterwards.
+            parts = [p.stem for p in SERVER.glob("*.py")]
+            saved = {n: sys.modules.pop(n) for n in parts if n in sys.modules}
             sys.path.insert(0, str(SERVER))
             try:
                 spec = importlib.util.spec_from_file_location("nonos_local_formal_diff", SERVER / "nonos_local.py")
@@ -93,6 +99,9 @@ class FormalDiff(unittest.TestCase):
                 spec.loader.exec_module(nl)
             finally:
                 sys.path.remove(str(SERVER))
+                for n in parts:
+                    sys.modules.pop(n, None)
+                sys.modules.update(saved)
         missing = [f for f in ("path_allowed", "needs_approval", "is_tainting") if not hasattr(nl, f)]
         if missing:
             raise unittest.SkipTest("server/nonos_local.py does not export " + ", ".join(missing) + " yet")

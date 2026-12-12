@@ -142,6 +142,23 @@ function paintModels(st) {
   });
 }
 
+// Battery: what the Mac draws, how full it is, and how hard the dashboard runs it.
+function paintPower(pw) {
+  const b = pw && pw.battery;
+  $("#powerStat").hidden = !b;
+  if (!b) return;
+  $("#powerProf").textContent = { plugged: "CHARGER", battery: "BATTERY", saver: "SAVER" }[pw.profile] || "--";
+  $("#powerTxt").innerHTML = unit(b.percent ?? "--", "%") + (b.watts ? ` <small>${b.watts} W</small>` : "");
+  $("#powerBar").style.width = (b.percent || 0) + "%";
+  $("#powerStat").classList.toggle("lowbat", pw.profile === "saver");
+  const bits = [];
+  if (b.on_ac) bits.push(b.charging ? "charging" : "on the charger");
+  else if (b.minutes_left) bits.push(`${Math.floor(b.minutes_left / 60)} h ${b.minutes_left % 60} min left`);
+  if (pw.idle_unload_min) bits.push(`model sleeps after ${pw.idle_unload_min} idle min`);
+  if (b.health_pct) bits.push(`health ${b.health_pct} %`);
+  $("#powerSub").textContent = pw.note || bits.join(" · ");
+}
+
 async function poll() {
   try {
     const s = await api("/api/status");
@@ -166,6 +183,7 @@ async function poll() {
       $("#torIp").textContent = s.tor.ok ? `${s.tor.ip}${s.tor.is_tor ? "" : " NOT TOR"}` : "check failed";
       $("#torIp").className = s.tor.ok && s.tor.is_tor ? "ok" : "bad";
     }
+    paintPower(s.power);
     paintModels(s);
   } catch {
     $("#state").textContent = "dashboard offline";
@@ -722,6 +740,12 @@ async function loadSetup() {
     <div class="box wide"><span class="legend">[ SPEEDS WITH ~ ARE ESTIMATES ]</span>
       <p>Only our two models are measured, on a MacBook Air M5. The rest are scaled from each chip's memory bandwidth. Ran one on your Mac? Tell us the chip, the model and the tok/s the sidebar shows, and we will replace the estimate with your number.</p>
       <code class="cmd">github.com/NON-OS/nonos-local-ai/issues</code>
+    </div>
+    <div class="box wide"><span class="legend">[ CONNECT YOUR APPS ]</span><span class="badge">YOUR MODELS, ANY APP</span>
+      <p>Editors, scripts and chat apps can use Qwen and DeepSeek from this Mac. Give them this address as the server, any text as the key, and a model name. They speak the common chat format most AI apps use, so no plugin is needed. Nothing leaves this Mac, and web pages cannot reach it.</p>
+      <code class="cmd">http://127.0.0.1:7777/v1</code>
+      <p class="dim" style="font-size:14px">Models: ${Object.entries(state.models || {}).filter(([, m]) => m.installed).map(([k]) => esc(k)).join(", ") || "none installed yet"}. A name this Mac does not have gets the model that is loaded. While an agent task runs, its model stays put.</p>
+      <code class="cmd">curl http://127.0.0.1:7777/v1/chat/completions -H 'content-type: application/json' -d '{"model":"qwen4u","messages":[{"role":"user","content":"hi"}]}'</code>
     </div>`;
 }
 

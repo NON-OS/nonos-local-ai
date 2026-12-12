@@ -1,0 +1,214 @@
+"""The one model process (llama-server, mlx or lamq) and the Mac's memory use."""
+
+from __future__ import annotations
+
+import glob
+import json
+import os
+import re
+import signal
+import socket
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.request
+
+from config import BACKEND_PORT, HOME, HOST, MODELS, log, receipt
+
+
+class Backend:
+    """The one model process. Loading another stops this one first."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.proc: subprocess.Popen | None = None
+        self.model: str | None = None
+        self.state = "idle"  # idle, loading, ready, error
+        self.error = ""
+        self.last_tok_s = 0.0
+
+    def command(self, key: str) -> list[str]:
+        m = MODELS[key]
+        path = HOME / m["path"]
+        port = str(BACKEND_PORT)
+        if m["kind"] == "lamq":
+            return [str(HOME / "venv/bin/lamq"), "serve", str(path), "--host", HOST,
+                    "--port", port, "--model-id", key]
+        if m["kind"] == "llama":
+            ggufs = sorted(glob.glob(str(path / "*.gguf")))
+            if not ggufs:
+                raise FileNotFoundError(f"no .gguf in {path}")
+            # split models: shard 1 opens the rest; extra flags (lazy SSD reads) come from models.json
+            args = m.get("args", ["-c", "32768"])
+            if "-c" not in args:
+                args = [*args, "-c", "32768"]
+            return ["llama-server", "-m", ggufs[0], "-ngl", "99", *args,
+                    "--host", HOST, "--port", port, "--alias", key, "--no-webui"]
+        if m["kind"] == "mlx":
+            return [str(HOME / "venv/bin/mlx_lm.server"), "--model", str(path),
+                    "--host", HOST, "--port", port]
+        raise ValueError(f"unknown kind {m['kind']}")
+
+    def request_model(self, key: str) -> str:
+        # mlx_lm.server reads a request's model name as a Hugging Face id.
+        return "default_model" if MODELS[key]["kind"] == "mlx" else key
+
+    def alive(self) -> bool:
+        """True when the backend answers and has finished loading (llama-server says 503 while it loads)."""
+        for path in ("/health", "/v1/models"):
+            try:
+                with urllib.request.urlopen(f"http://{HOST}:{BACKEND_PORT}{path}", timeout=2):
+                    return True
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    return False
+            except Exception:
+                return False
+        return False
+
+    @staticmethod
+    def _port_busy() -> bool:
+        with socket.socket() as sk:
+            sk.settimeout(0.5)
+            return sk.connect_ex((HOST, BACKEND_PORT)) == 0
+
+    def stop(self) -> None:
+        with self.lock:
+            self._stop_locked()
+
+    def _stop_locked(self) -> None:
+        if self.proc and self.proc.poll() is None:
+            os.killpg(self.proc.pid, signal.SIGTERM)
+            try:
+                self.proc.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                os.killpg(self.proc.pid, signal.SIGKILL)
+        self.proc, self.model, self.state = None, None, "idle"
+
+    def ensure(self, key: str, timeout: float = 600) -> None:
+        """Make `key` the loaded model, waiting until it answers."""
+        if key not in MODELS:
+            raise ValueError(f"unknown model {key}")
+        with self.lock:
+            if self.model == key and self.state == "ready" and self.proc and self.proc.poll() is None:
+                return
+            self._stop_locked()
+            # A server from an earlier run can hold the port for a few seconds while it exits.
+            # Starting now would fail to bind, and the dying server would look "ready".
+            for _ in range(30):
+                if not self._port_busy():
+                    break
+                time.sleep(0.5)
+            else:
+                self.state, self.error = "error", f"port {BACKEND_PORT} is held by another program"
+                raise RuntimeError(self.error)
+            self.state, self.model, self.error = "loading", key, ""
+            logf = open(HOME / "backend.log", "ab")
+            self.proc = subprocess.Popen(self.command(key), stdout=logf, stderr=logf,
+                                         start_new_session=True, cwd=str(HOME))
+            log(f"loading {key} (pid {self.proc.pid})")
+            t0 = time.time()
+            while time.time() - t0 < timeout:
+                if self.proc.poll() is not None:
+                    self.state, self.error = "error", f"{key} exited with {self.proc.returncode}; see backend.log"
+                    raise RuntimeError(self.error)
+                if self.alive() and self.proc.poll() is None:
+                    self.state = "ready"
+                    log(f"{key} ready in {time.time() - t0:.0f} s")
+                    return
+                time.sleep(1)
+            self.state, self.error = "error", f"{key} did not answer in {timeout:.0f} s"
+            raise RuntimeError(self.error)
+
+    def rss_gb(self) -> float:
+        if not self.proc or self.proc.poll() is not None:
+            return 0.0
+        try:
+            out = subprocess.run(["ps", "-o", "rss=", "-g", str(self.proc.pid)],
+                                 capture_output=True, text=True, timeout=3).stdout
+            return sum(int(x) for x in out.split()) / 1048576
+        except Exception:
+            return 0.0
+
+    def stream(self, key: str, messages: list[dict], max_tokens: int = 4096,
+               temperature: float = 0.6, stop_flag: threading.Event | None = None,
+               think: bool = True, tools: list | None = None):
+        """Yield ("text"|"think", piece) from the loaded model, streaming.
+        think=False asks the model to answer straight away, without a hidden reasoning pass."""
+        self.ensure(key)
+        req_body = {"model": self.request_model(key), "messages": messages,
+                    "max_tokens": max_tokens, "temperature": temperature, "stream": True}
+        if tools:
+            req_body["tools"] = tools
+        if not think:
+            if MODELS[key]["kind"] == "lamq":
+                req_body["reasoning_effort"] = "none"
+            else:
+                req_body["chat_template_kwargs"] = {"enable_thinking": False}
+        body = json.dumps(req_body).encode()
+        req = urllib.request.Request(f"http://{HOST}:{BACKEND_PORT}/v1/chat/completions",
+                                     data=body, headers={"content-type": "application/json"})
+        t0, n = time.time(), 0
+        self.last_net = None
+        calls: dict[int, dict] = {}
+        with urllib.request.urlopen(req, timeout=1800) as r:
+            for raw in r:
+                if stop_flag is not None and stop_flag.is_set():
+                    break
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    delta = json.loads(data)["choices"][0].get("delta", {})
+                except (ValueError, KeyError, IndexError):
+                    continue
+                if n == 1 and receipt and self.proc:
+                    # evidence for the receipt: the sockets the model process holds mid-answer
+                    self.last_net = receipt.sockets_of_group(self.proc.pid)
+                think = delta.get("reasoning_content") or delta.get("reasoning")
+                if think:
+                    n += 1
+                    yield "think", think
+                if delta.get("content"):
+                    n += 1
+                    yield "text", delta["content"]
+                for tc in delta.get("tool_calls") or []:
+                    n += 1
+                    c = calls.setdefault(tc.get("index", 0), {"id": "", "name": "", "arguments": ""})
+                    c["id"] = tc.get("id") or c["id"]
+                    fn = tc.get("function") or {}
+                    c["name"] += fn.get("name") or ""
+                    c["arguments"] += fn.get("arguments") or ""
+                    yield "tool_delta", fn.get("arguments") or fn.get("name") or ""
+        dt = time.time() - t0
+        if n and dt > 0:
+            self.last_tok_s = n / dt
+        if calls:
+            yield "tool_calls", [calls[i] for i in sorted(calls)]
+
+    def complete(self, key: str, messages: list[dict], **kw) -> str:
+        return "".join(p for kind, p in self.stream(key, messages, **kw) if kind == "text")
+
+
+BACKEND = Backend()
+
+
+# ---------------------------------------------------------------- system
+
+
+def memory() -> dict:
+    total = int(subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True).stdout)
+    vm = subprocess.run(["vm_stat"], capture_output=True, text=True).stdout
+    page = int(re.search(r"page size of (\d+)", vm).group(1))
+
+    def pages(name: str) -> int:
+        m = re.search(rf"{name}:\s+(\d+)", vm)
+        return int(m.group(1)) if m else 0
+
+    used = (pages("Pages active") + pages("Pages wired down")
+            + pages("Pages occupied by compressor")) * page
+    return {"total_gb": round(total / 2**30, 1), "used_gb": round(used / 2**30, 1)}

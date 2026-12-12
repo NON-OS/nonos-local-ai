@@ -328,3 +328,8 @@ select { max-width: 220px; }
 #histList .none { cursor: default; color: var(--ink3); font: 12px var(--mono); letter-spacing: 1px; }
 @media (max-width: 1400px) { .chatgrid { grid-template-columns: 210px 1fr; } }
 @media (max-width: 1100px) { .chatgrid { grid-template-columns: 1fr; } .history { display: none; } }
+
+/* battery under 20 % or Low Power Mode */
+.stat.lowbat .meter i{background:repeating-linear-gradient(90deg,var(--ink) 0 6px,transparent 6px 9px)}
+.stat.lowbat p{background:var(--ink);color:var(--bg);padding:2px 6px}
+#powerTxt small{font-size:.5em;opacity:.7}

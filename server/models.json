@@ -21,7 +21,7 @@
       "-c",
       "32768",
       "--spec-type",
-      "draft-mtp",
+      "draft-mtp,ngram-simple",
       "--spec-draft-n-max",
       "2"
     ]
@@ -38,6 +38,12 @@
       "fast",
       "draft",
       "uncensored"
+    ],
+    "args": [
+      "-c",
+      "32768",
+      "--spec-type",
+      "ngram-simple"
     ]
   }
 }

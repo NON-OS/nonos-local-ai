@@ -1,0 +1,232 @@
+"""The agent loop: one job per task, tools with approval, checkpoints so every
+step can be undone, and a signed receipt at the end."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from backend import BACKEND
+from config import HOME, SANDBOX, log, receipt
+from prompts import AGENT_SYSTEM, NUDGE, TOOLS, calls_in_text
+from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
+from sandbox import _LOCAL, NET_MODES, fresh_folder, project_folder, seatbelt_profile
+from signing import SIGNER, model_record, sign_receipt
+from tools import SKIP_DIRS, run_tool
+
+
+class Checkpoints:
+    """A private git history of the work folder, kept outside it (the user's own .git is never touched).
+    One snapshot before every change, so any step can be undone."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.git_dir = HOME / "checkpoints" / (hashlib.sha256(str(folder).encode()).hexdigest()[:16] + ".git")
+        if not self.git_dir.exists():
+            self.git_dir.parent.mkdir(parents=True, exist_ok=True)
+            self.git("init", "-q")
+            (self.git_dir / "info").mkdir(exist_ok=True)
+            (self.git_dir / "info" / "exclude").write_text("\n".join(["/.git/", *[f"{d}/" for d in SKIP_DIRS]]) + "\n")
+
+    def git(self, *a: str) -> str:
+        p = subprocess.run(["git", f"--git-dir={self.git_dir}", f"--work-tree={self.folder}", "-c", "user.name=nonos-local",
+                            "-c", "user.email=agent@localhost", "-c", "commit.gpgsign=false", *a],
+                           capture_output=True, text=True, timeout=120)
+        if p.returncode != 0 and a[0] not in ("diff",):
+            raise RuntimeError(p.stderr.strip()[:300])
+        return p.stdout
+
+    def snap(self, label: str) -> str:
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", label)
+        return self.git("rev-parse", "HEAD").strip()
+
+    def restore(self, commit: str) -> None:
+        self.snap("before undo")
+        self.git("reset", "-q", "--hard", commit)
+
+    def diff(self, a: str, b: str = "HEAD") -> str:
+        return self.git("diff", "--stat", a, b)
+
+
+class Agent:
+    def __init__(self) -> None:
+        self.jobs: dict[str, dict] = {}
+
+    def new_job(self, task: str, model: str, auto: bool, work: Path, net: str = "off") -> dict:
+        if net not in NET_MODES:
+            raise ValueError(f"net must be one of {NET_MODES}")
+        jid = uuid.uuid4().hex[:12]
+        job = {"id": jid, "task": task, "model": model, "auto": auto, "net": net, "events": [], "done": False,
+               "trace": [], "nets": [], "root": work, "snaps": [], "tainted": False, "taint_reason": "", "seen": "",
+               "stop": threading.Event(), "approvals": {}, "cond": threading.Condition()}
+        self.jobs[jid] = job
+        return job
+
+    def start(self, task: str, model: str, auto: bool, max_steps: int = 40, folder: str = "", net: str = "off") -> str:
+        work = project_folder(folder) if folder else fresh_folder(task)
+        job = self.new_job(task, model, auto, work, net)
+        threading.Thread(target=self._run, args=(job, max_steps), daemon=True).start()
+        return job["id"]
+
+    def emit(self, job: dict, kind: str, **data) -> None:
+        with job["cond"]:
+            job["events"].append({"kind": kind, "t": time.time(), **data})
+            job["cond"].notify_all()
+
+    def approve(self, jid: str, aid: str, ok: bool) -> None:
+        job = self.jobs[jid]
+        with job["cond"]:
+            job["approvals"][aid] = ok
+            job["cond"].notify_all()
+
+    def _wait_approval(self, job: dict, aid: str) -> bool:
+        with job["cond"]:
+            while aid not in job["approvals"] and not job["stop"].is_set():
+                job["cond"].wait(timeout=1)
+            return job["approvals"].get(aid, False)
+
+    def undo(self, jid: str) -> str:
+        job = self.jobs[jid]
+        if not job["snaps"]:
+            raise ValueError("nothing to undo")
+        step, commit = job["snaps"].pop()
+        Checkpoints(job["root"]).restore(commit)
+        self.emit(job, "undo", step=step)
+        return f"restored the folder to before step {step}"
+
+    def _run(self, job: dict, max_steps: int) -> None:
+        SANDBOX.mkdir(parents=True, exist_ok=True)
+        _LOCAL.root, _LOCAL.net, _LOCAL.jid, _LOCAL.seen = job["root"], job["net"], job["id"], ""
+        cps = Checkpoints(job["root"])
+        start_commit = cps.snap("agent start: " + job["task"][:60])
+        job["start_commit"] = start_commit
+        msgs = [{"role": "system", "content": AGENT_SYSTEM.format(sandbox=job["root"])},
+                {"role": "user", "content": job["task"]}]
+        nudges = 0
+        try:
+            for step in range(1, max_steps + 1):
+                if job["stop"].is_set():
+                    self.emit(job, "stopped")
+                    break
+                self.emit(job, "step", n=step)
+                reply, native = "", []
+                for kind, piece in BACKEND.stream(job["model"], msgs, max_tokens=4096, temperature=0.2,
+                                                  stop_flag=job["stop"], tools=TOOLS, think=False):
+                    if kind == "tool_calls":
+                        native = piece
+                        continue
+                    if kind == "text":
+                        reply += piece
+                    self.emit(job, "token", part="tool" if kind == "tool_delta" else kind, text=piece)
+                if BACKEND.last_net:
+                    job["nets"].append(BACKEND.last_net)
+                calls = native or calls_in_text(reply)
+                if calls:
+                    c0 = calls[0]
+                    c0["id"] = c0["id"] or f"call_{step}"
+                    msgs.append({"role": "assistant", "content": reply,
+                                 "tool_calls": [{"id": c0["id"], "type": "function",
+                                                 "function": {"name": c0["name"], "arguments": c0["arguments"]}}]})
+                else:
+                    msgs.append({"role": "assistant", "content": reply})
+                if not calls:
+                    if "DONE:" in reply or nudges >= 3:
+                        self.emit(job, "final", text=reply.split("DONE:", 1)[-1].strip() if "DONE:" in reply else reply)
+                        break
+                    nudges += 1
+                    msgs.append({"role": "user", "content": NUDGE})
+                    continue
+                name = c0["name"]
+                try:
+                    args = json.loads(c0["arguments"] or "{}")
+                except ValueError as e:
+                    msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": f"ERROR: arguments are not valid JSON ({e})."})
+                    continue
+                self.emit(job, "tool", name=name, args=args)
+                stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                decision = "no approval needed"
+                if name in NEEDS_APPROVAL:
+                    decision = "auto mode"
+                if needs_approval(name, job["auto"], job["tainted"]):
+                    aid = uuid.uuid4().hex[:8]
+                    why = "tainted" if job["auto"] else "manual"
+                    self.emit(job, "approve", id=aid, name=name, args=args, why=why,
+                              taint=job["taint_reason"] if job["tainted"] else "")
+                    if not self._wait_approval(job, aid):
+                        msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": "The user refused this action. Try another way or finish."})
+                        self.emit(job, "result", name=name, text="refused by you")
+                        job["trace"].append({"step": step, "tool": name, "args": args, "decision": "refused by user",
+                                             "tainted": job["tainted"], "at": stamp, "output_sha256": ""})
+                        continue
+                    decision = "approved by user" + (" (job tainted)" if job["tainted"] else "")
+                if name in MUTATING:
+                    try:
+                        job["snaps"].append((step, cps.snap(f"before step {step}: {name}")))
+                    except Exception as e:
+                        log(f"checkpoint failed: {e}")
+                try:
+                    result = run_tool(name, args)
+                except Exception as e:
+                    result = f"ERROR: {e}"
+                result, hidden = redact(result)
+                if hidden:
+                    self.emit(job, "redacted", name=name, count=hidden)
+                if not name == "web_fetch":
+                    job["seen"] = (job["seen"] + "\n" + result)[-2_000_000:]
+                    _LOCAL.seen = job["seen"]
+                if not job["tainted"]:
+                    marker = injection_reason(result)
+                    reason = (f"read a web page ({str(args.get('url', ''))[:200]})" if is_tainting(name)
+                              else f"{name} output contains an instruction-like phrase: {marker!r}" if marker else "")
+                    if reason:
+                        job["tainted"], job["taint_reason"] = True, reason
+                        self.emit(job, "taint", reason=reason, step=step, tool=name)
+                job["trace"].append({"step": step, "tool": name, "args": args, "decision": decision, "at": stamp,
+                                     "tainted": job["tainted"], "output": result[:4000],
+                                     "output_sha256": receipt.sha256_text(result) if receipt else ""})
+                self.emit(job, "result", name=name, text=result[:4000])
+                label = {"read_file": "path", "write_file": "path", "edit_file": "path", "tree": "path", "list_dir": "path",
+                         "search": "pattern", "run": "command", "web_fetch": "url"}.get(name, "")
+                lab = f"{label}={str(args.get(label, ''))[:160]}" if label and args.get(label) is not None else ""
+                msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": fence(name, lab, result[:20000])})
+            else:
+                self.emit(job, "final", text=f"stopped after {max_steps} steps")
+            try:
+                changed = cps.git("diff", "--stat", start_commit).strip()
+                cps.snap("agent end")
+                changed = cps.diff(start_commit, "HEAD").strip()
+                if changed:
+                    self.emit(job, "changes", text=changed)
+            except Exception as e:
+                log(f"diff failed: {e}")
+        except Exception as e:
+            self.emit(job, "error", text=str(e))
+        finally:
+            finals = [e["text"] for e in job["events"] if e["kind"] == "final"]
+            if SIGNER:
+                nets = job["nets"]
+                offline = all(n.get("offline") is True for n in nets) if nets else None
+                r = sign_receipt({"kind": "agent", "model": model_record(job["model"]), "input": job["task"],
+                                  "input_sha256": receipt.sha256_text(job["task"]),
+                                  "output": finals[-1] if finals else "", "output_sha256": receipt.sha256_text(finals[-1] if finals else ""),
+                                  "agent": {"auto": job["auto"], "steps": job["trace"], "sandbox": str(job["root"]),
+                                            "net": job["net"], "tainted": job["tainted"], "taint_reason": job["taint_reason"],
+                                            "sandbox_profile_sha256": receipt.sha256_text(seatbelt_profile(job["net"], job["root"]))},
+                                  "inference_network": {"offline": offline, "snapshots": len(nets),
+                                                        "sockets": sorted({s for n in nets for s in n.get("sockets", [])})}})
+                if r:
+                    self.emit(job, "receipt", id=r["id"], model=r["model"]["fingerprint"][:12], offline=offline,
+                              steps=len(job["trace"]))
+            job["done"] = True
+            self.emit(job, "done")
+            for k in ("root", "net", "jid", "seen"):
+                _LOCAL.__dict__.pop(k, None)
+
+
+AGENT = Agent()

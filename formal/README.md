@@ -3,7 +3,8 @@
 This folder is a Lean 4 project. It states the agent's safety policy as
 small functions, proves properties of those functions, and builds an
 executable that a Python test uses to check the model against the real code
-in `server/nonos_local.py`.
+in `server/sandbox.py` (`path_allowed`, `seatbelt_profile`) and
+`server/safety.py` (`needs_approval`, `is_tainting`).
 
 Plain Lean core only, no Mathlib. The toolchain is pinned in
 `lean-toolchain` (Lean 4.36.0), so a machine with that toolchain builds

@@ -4,3 +4,5 @@ __pycache__/
 *.log
 models/
 workspace/
+bench/*.log
+.claude/
