@@ -142,6 +142,7 @@ label { font: 12px var(--mono); letter-spacing: 1.5px; text-transform: uppercase
 .model.on { background: var(--ink); color: var(--bg); }
 .model.on small { color: var(--bg); opacity: .8; }
 .model.on .tag { border-color: var(--bg); }
+.model.engine { border-width: 3px; }
 .model.on .tag.unc { background: var(--bg); color: var(--ink); }
 .model.loading { background: repeating-linear-gradient(-45deg, transparent 0 10px, var(--ink3) 10px 12px); background-size: 34px 34px; animation: slide 1s linear infinite; }
 .model.missing { opacity: .45; border-style: dashed; cursor: default; }

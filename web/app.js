@@ -103,12 +103,14 @@ async function loadModels() {
 
   const box = $("#models");
   box.innerHTML = "";
-  for (const [k, m] of Object.entries(state.models)) {
+  // the engine's big model goes first so it is never below the fold; the default stays the first in models.json
+  const ordered = Object.entries(state.models).sort(([, a], [, b]) => (b.engine === "nonos") - (a.engine === "nonos"));
+  for (const [k, m] of ordered) {
     const b = document.createElement("button");
-    b.className = "model" + (m.installed ? "" : " missing");
+    b.className = "model" + (m.installed ? "" : " missing") + (m.engine === "nonos" ? " engine" : "");
     b.dataset.key = k;
     b.innerHTML = `<b>${esc(m.label)}</b><small>${esc(m.note)}</small>
-      <div class="tags"><span class="tag">${m.ram_gb} GB</span><span class="tag">~${m.tok_s} tok/s</span>${m.uncensored ? '<span class="tag unc">uncensored</span>' : ""}</div>`;
+      <div class="tags"><span class="tag">${m.ram_gb} GB</span><span class="tag">~${m.tok_s} tok/s</span>${m.uncensored ? '<span class="tag unc">uncensored</span>' : ""}${m.engine === "nonos" ? '<span class="tag unc">nønos engine</span>' : ""}</div>`;
     b.title = m.installed ? "Use this model for chat" : "Not downloaded. Run scripts/setup.sh";
     b.onclick = () => {
       if (!m.installed || state.busy) return;
