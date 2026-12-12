@@ -46,6 +46,6 @@ case "${1:-start}" in
     elif open -Ra "$app" 2>/dev/null; then echo "$app" > "$BROWSER_FILE"; echo "opening the dashboard in $app"
     else echo "no app named $app"; exit 1; fi ;;
   test)
-    cd "$REPO" && python3 -m unittest discover -s tests -v ;;
+    cd "$REPO" && "$PY" -m unittest discover -s tests -v ;;
   *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
