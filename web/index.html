@@ -82,8 +82,8 @@
       <div class="row">
         <label class="switch" title="Off: answers straight away. On: the model reasons first. Slower, better on hard problems."><input type="checkbox" id="cThink"><span></span> deep think</label>
         <label class="switch" title="Reads any link or domain you mention. Through Tor when Tor is on."><input type="checkbox" id="cWeb" checked><span></span> read links</label>
-        <span id="chatStatus" class="status"></span><span class="grow"></span>
-        <button type="button" id="chatStop" class="ghost" hidden>stop</button><button>SEND</button>
+        <span id="chatStatus" class="status"></span>
+        <span class="actions"><button type="button" id="chatStop" class="ghost" hidden>stop</button><button>SEND</button></span>
       </div>
     </form>
   </section>
@@ -100,7 +100,7 @@
       <div class="row">
         <label>drafter <select id="cDrafter"></select></label>
         <label>judge <select id="cJudge"></select></label>
-        <span id="councilStatus" class="status"></span><span class="grow"></span><button>RUN</button>
+        <span id="councilStatus" class="status"></span><span class="actions"><button>RUN</button></span>
       </div>
     </form>
   </section>
@@ -117,8 +117,8 @@
         <input id="aFolder" class="folder" placeholder="project folder, e.g. ~/code/myproject" spellcheck="false">
         <label title="What the agent's commands may reach. Off means no network at all, enforced by the kernel.">internet <select id="aNet"><option value="off">off</option><option value="tor">tor only</option></select></label>
         <label class="switch" title="Commands and edits run without a click. Anything read from the web switches asking back on."><input type="checkbox" id="aAuto" checked><span></span> no asking</label>
-        <span id="agentStatus" class="status"></span><span class="grow"></span>
-        <button type="button" id="agentUndo" class="ghost" hidden>undo</button><button type="button" id="agentKill" class="danger" hidden>KILL</button><button>START</button>
+        <span id="agentStatus" class="status"></span>
+        <span class="actions"><button type="button" id="agentUndo" class="ghost" hidden>undo</button><button type="button" id="agentKill" class="danger" hidden>KILL</button><button id="agentGo">START</button></span>
       </div>
     </form>
   </section>

@@ -151,6 +151,7 @@ async function poll() {
     $("#state").textContent = s.model ? `${s.model} · ${s.state}` : "idle";
     $("#state").className = { ready: "ok", error: "bad", loading: "warn" }[s.state] || "";
     $("#sandbox").textContent = s.sandbox.replace(/^\/Users\/[^/]+/, "~");
+    $("#aFolder").placeholder = `empty = ${s.sandbox.replace(/^\/Users\/[^/]+/, "~")}`;
     $("#sandbox").title = s.sandbox;
     $("#footState").textContent = `127.0.0.1 // ${s.model ? s.model.toUpperCase() + " " + s.state.toUpperCase() : "NO MODEL LOADED"}`;
 
@@ -459,7 +460,8 @@ $("#agentForm").onsubmit = async (e) => {
 
   $("#agentLog").innerHTML = "";
   $("#taint").hidden = true;
-  addCard("task", `<div class="lbl">TASK${folder ? " // " + esc(folder) : ""}${net === "tor" ? " // INTERNET VIA TOR" : ""}</div><div>${esc(task)}</div>`);
+  const where = folder || $("#aFolder").placeholder.replace(/^empty = /, "");
+  addCard("task", `<div class="lbl">TASK // ${esc(where)}${net === "tor" ? " // INTERNET VIA TOR" : ""}</div><div>${esc(task)}</div>`);
   const r = await api("/api/agent/start", { task, model: $("#aModel").value, auto: $("#aAuto").checked, folder, net });
   if (r.error) return void addCard("error", esc(r.error));
 

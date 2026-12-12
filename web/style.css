@@ -76,7 +76,8 @@ button:active { transform: translate(2px, 2px); box-shadow: none; }
 button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.ghost { background: transparent; color: var(--ink); box-shadow: none; font-size: 11px; padding: 7px 12px; }
 button.ghost:hover { background: var(--ink); color: var(--bg); }
-button.danger { background: repeating-linear-gradient(-45deg, var(--ink) 0 8px, var(--bg) 8px 16px); color: var(--ink); text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 3px var(--bg); }
+button.danger { background: var(--bg); color: var(--ink); border: 3px solid var(--ink); box-shadow: inset 0 0 0 3px var(--bg), inset 0 0 0 5px var(--ink); }
+button.danger:hover { background: var(--ink); color: var(--bg); }
 button:disabled { opacity: .4; cursor: default; transform: none; }
 textarea, input, select { font: 500 17px var(--body); color: var(--ink); background: var(--fill); border: 1.5px solid var(--ink); border-radius: 0; outline: none; }
 textarea::placeholder, input::placeholder { color: var(--ink3); }
@@ -217,7 +218,7 @@ main { grid-area: main; display: flex; flex-direction: column; min-height: 0; mi
 .composer:focus-within { box-shadow: 6px 6px 0 var(--ink); }
 .composer textarea { display: block; width: 100%; border: 0; background: transparent; padding: 18px 16px 8px; resize: none; font-size: 18px; }
 .composer textarea:focus-visible { outline: none; }
-.composer .row { display: flex; align-items: center; gap: 16px; padding: 8px 10px 10px 16px; border-top: 1px dashed var(--ink3); flex-wrap: wrap; }
+.composer .row { display: flex; align-items: center; gap: 12px 16px; padding: 8px 10px 10px 16px; border-top: 1px dashed var(--ink3); flex-wrap: wrap; }
 .status { font: 12px var(--mono); letter-spacing: 1px; color: var(--ink2); }
 
 /* council */
@@ -272,7 +273,10 @@ main { grid-area: main; display: flex; flex-direction: column; min-height: 0; mi
 .card.final .lbl { display: inline-block; background: var(--ink); color: var(--bg); padding: 2px 8px; }
 .card.changes { border-style: dashed; }
 .card.error { border-style: dashed; font-weight: 700; }
-.folder { font: 13px var(--mono); padding: 7px 10px; min-width: 240px; flex: 1; max-width: 420px; }
+.folder { font: 13px var(--mono); padding: 7px 10px; min-width: 160px; flex: 1 1 200px; max-width: 420px; }
+.actions { display: flex; gap: 10px; margin-left: auto; flex: none; }
+.status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+select { max-width: 220px; }
 
 /* setup */
 .setup { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 26px 22px; align-content: start; padding: 12px 6px 12px 2px; }
