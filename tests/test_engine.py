@@ -62,3 +62,9 @@ class Footprint(unittest.TestCase):
         for text, gb in (("phys_footprint: 11 GB", 11.0), ("phys_footprint: 512 MB", 0.5), ("nothing", 0.0)):
             with mock.patch.object(sysinfo.subprocess, "run", return_value=mock.Mock(stdout=text)):
                 self.assertAlmostEqual(sysinfo.footprint_gb(1), gb)
+
+
+class WarmUp(unittest.TestCase):
+    def test_a_dead_server_only_costs_time(self):
+        # nothing listens on this port: the warm-up must not raise, the first answer is just slower
+        self.assertGreaterEqual(engine.warm_up(9, "x", tokens=1), 0.0)

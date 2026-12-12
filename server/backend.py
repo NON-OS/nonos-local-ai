@@ -15,7 +15,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from engine import engine_binary, moe_cache_mib  # noqa: F401  re-exported for tests
+from engine import engine_binary, moe_cache_mib, warm_up  # noqa: F401  re-exported for tests
 from sysinfo import footprint_gb, memory, other_model_servers  # noqa: F401  memory is re-exported
 from config import BACKEND_PORT, HOME, HOST, MODELS, log, receipt
 
@@ -128,6 +128,9 @@ class Backend:
                     self.state, self.error = "error", f"{key} exited with {self.proc.returncode}; see backend.log"
                     raise RuntimeError(self.error)
                 if self.alive() and self.proc.poll() is None:
+                    if MODELS[key].get("engine") == "nonos":
+                        self.state = "warming"
+                        log(f"{key} loaded in {time.time() - t0:.0f} s, warmed in {warm_up(BACKEND_PORT, key):.0f} s")
                     self.state = "ready"
                     log(f"{key} ready in {time.time() - t0:.0f} s")
                     return
