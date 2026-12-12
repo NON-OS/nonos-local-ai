@@ -59,7 +59,8 @@ class Catalog(unittest.TestCase):
                 self.assertRegex(f["sha256"], r"^[0-9a-f]{64}$")
             self.assertNotIn(m["dir"], dirs, "each model needs its own folder: the server opens the first .gguf")
             dirs.add(m["dir"])
-            self.assertGreater(m["ram_gb"], m["files"][0]["bytes"] / 1e9)
+            if m.get("engine") != "nonos":   # the NØNOS engine streams shard 1's experts from the SSD
+                self.assertGreater(m["ram_gb"], m["files"][0]["bytes"] / 1e9)
 
 
 class Plan(unittest.TestCase):
