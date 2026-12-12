@@ -11,11 +11,12 @@ from unittest import mock
 os.environ.setdefault("NONOS_LOCAL_SANDBOX", tempfile.mkdtemp(prefix="nl-sandbox-"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "server"))
 import backend  # noqa: E402
+import engine  # noqa: E402
 
 
 def ram(gb):
     out = mock.Mock(stdout=str(gb * 2**30))
-    return mock.patch.object(backend.subprocess, "run", return_value=out)
+    return mock.patch.object(engine.subprocess, "run", return_value=out)
 
 
 class CacheSize(unittest.TestCase):
@@ -45,7 +46,7 @@ class Binary(unittest.TestCase):
         self.assertEqual(backend.engine_binary({}), "llama-server")
 
     def test_engine_models_say_how_to_build_it(self):
-        with mock.patch.object(backend, "HOME", Path("/nonexistent")):
+        with mock.patch.object(engine, "HOME", Path("/nonexistent")):
             with self.assertRaises(FileNotFoundError) as e:
                 backend.engine_binary({"engine": "nonos"})
         self.assertIn("engine/build.sh", str(e.exception))
