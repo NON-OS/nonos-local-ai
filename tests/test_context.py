@@ -37,6 +37,19 @@ class Fit(unittest.TestCase):
         self.assertEqual(context.fit(msgs, 8192), 0)
         self.assertEqual([m.get("content") for m in msgs], before)
 
+    def test_after_a_fit_the_next_steps_only_append(self):
+        # the server's cache covers the unchanged start of the conversation; a fit that trims a
+        # little at every step would make the 180B read 5000 tokens again at every step
+        msgs = job(15, 6000)
+        context.fit(msgs, 8192)
+        for i in range(15, 18):
+            before = [m.get("content") for m in msgs]
+            msgs.append({"role": "assistant", "content": "", "tool_calls": [
+                {"id": str(i), "type": "function", "function": {"name": "run", "arguments": '{"cmd": "ls"}'}}]})
+            msgs.append({"role": "tool", "tool_call_id": str(i), "content": "x" * 900})
+            self.assertEqual(context.fit(msgs, 8192), 0)
+            self.assertEqual([m.get("content") for m in msgs[:len(before)]], before)
+
     def test_one_result_can_never_fill_the_context(self):
         self.assertLess(context.result_cap(8192), 8192 * context.CHARS_PER_TOKEN / 2)
         self.assertEqual(context.result_cap(10**6), 20000)

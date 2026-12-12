@@ -10,6 +10,7 @@ CHARS_PER_TOKEN = 3.2   # measured on code and logs with the Qwen tokenizers; er
 KEEP_LAST = 6           # the most recent messages are never shrunk
 REPLY_ROOM = 1536       # tokens kept free for the model's own reply and tool call
 SHRUNK_HEAD, SHRUNK_TAIL = 600, 400
+REFIT = 0.6             # once over the budget, shrink to this share of it, so the next steps only append
 
 
 def model_ctx(spec: dict, default: int = 32768) -> int:
@@ -39,8 +40,17 @@ def shrink(text: str) -> str:
 
 
 def fit(msgs: list[dict], ctx: int, tools_tokens: int = 1200) -> int:
-    """Shrink older tool results in place until the request fits. Returns how many were shrunk."""
+    """Shrink older tool results in place until the request fits. Returns how many were shrunk.
+
+    Once over the budget it shrinks down to REFIT of it, not just under it. The server reuses its
+    cache for the unchanged start of the conversation, and any edit to an old message makes it
+    read everything after that message again: on the 180B, 5000 tokens at 25 tok/s, over three
+    minutes. Shrinking a little at every step would pay that at every step; this pays it once and
+    leaves room for several steps that only append."""
     budget = ctx - REPLY_ROOM - tools_tokens
+    if tokens(msgs) <= budget:
+        return 0
+    budget = int(budget * REFIT)
     shrunk = 0
     # 1. oldest results shrink to head and tail; 2. then the recent ones, never the newest;
     # 3. then the oldest drop to a one-line stub: the model still sees which tool ran and when
