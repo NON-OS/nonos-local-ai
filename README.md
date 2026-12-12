@@ -21,14 +21,17 @@ Everything listens on <code>127.0.0.1</code>. Web traffic goes out through Tor.
 
 Most "run AI locally" guides stop at a chat window. This one goes further:
 
-- **Two uncensored models**, measured on a 24 GB MacBook Air M5: a 35B for real work and a 9B for quick answers.
+- **Uncensored models**, measured on a 24 GB MacBook Air M5: a 35B for real work, a 9B for quick answers, and a 180B that is bigger than the Mac's memory.
+- **The NØNOS engine**, a patch to llama.cpp that streams a model's experts from the SSD about 3x faster than stock, so a 68 GB model runs at 11 tok/s on a 24 GB laptop.
+- **Your models in any app.** Editors, scripts and chat apps can use them at `http://127.0.0.1:7777/v1`, the chat format most AI apps already speak.
+- **Battery aware.** Live watts and battery in the sidebar, energy per token in the bench, and the model frees its memory when idle on battery.
 - **A dashboard** in your browser in the NØNOS print style, with four themes: rosa, white, dark and black. Chat, live RAM and speed, model switching, Tor status.
 - **First-run setup** that reads your Mac (chip, memory, free disk) and downloads only the models that fit, from 8 GB to 128 GB.
 - **Council mode.** A fast uncensored model writes a draft, a stronger model checks it and writes the final answer.
 - **An agent** that reads, edits, runs the tests and fixes what breaks, inside one folder you pick. The macOS kernel stops it from touching anything else, its commands get no internet unless you allow Tor, and one click undoes every change.
 - **Prompt-injection defenses**: taint tracking, secret masking, an exfiltration guard on web fetches, and a poisoned-repo attack suite.
 - **Safety rules proved in Lean 4.** The folder lock, the approval rules and the network rule are proved, and 6,301 generated cases check the Python agrees with the proofs.
-- **Tor** for the parts that go online, with a live check that your exit really is Tor.
+- **Tor** for the parts that go online, with a live check that your exit really is Tor, and a **Tor only** lock that stops anything from going direct.
 - **No accounts, no telemetry, no CDNs.** The dashboard is plain Python and one page of JavaScript. You can read all of it in an evening.
 
 ## Proved in Lean 4
@@ -55,8 +58,24 @@ Measured on a MacBook Air M5, 24 GB, macOS 26.6. Speed is generated tokens per s
 |---|---:|---:|:---:|---|
 | **Qwen4 35B-A3B Uncensored** (AtomicChat IQ2_XS + MTP) | 12.4 GB | **40 to 47 tok/s** | yes | the agent, code, reasoning |
 | **DeepSeek V4 Pro → Qwen3.5 9B** (heretic, Q6_K) | ~8 GB | **17 tok/s** | yes | fast answers, council drafts |
+| **Qwen3.8 Flash-Next 180B** (GSQ-RCO IQ2_XS, abliterated) on the NØNOS engine | 12 GB of 68 GB | **10.5 to 11.4 tok/s** | yes | hard questions, long answers |
 
 The 35B keeps its 11.5 GB lookup table on the SSD and reads only the rows it needs, so it fits in 24 GB. Qwen4's own multi-token prediction heads draft two tokens ahead, which took it from 37.9 to 47.1 tok/s in our runs.
+
+Agent code edits are faster than chat: most of an edited file repeats the file the agent just read, so n-gram drafting copies those tokens instead of generating them. The 35B writes edits at **192 tok/s** (55 without it), with the same output. `scripts/bench.py` reproduces every number here and records the energy each token costs; `bench/results.jsonl` has our runs.
+
+### The NØNOS engine: a 180B model on a 24 GB laptop
+
+Qwen3.8 Flash-Next has 125B parameters in a mixture of experts plus a 51B n-gram table, and uses 6B of them per token. At 2 bits it is 68 GB, nearly three times this Mac's memory. The n-gram table stays on the SSD. The experts go through a cache in GPU memory, and on a miss stock llama.cpp copies the expert out of the memory-mapped file one page fault at a time.
+
+We measured that path on the M5's SSD: 16 KB page faults, one at a time, give 0.22 GB/s. Large reads with four or more in flight give 6.9 GB/s. The [engine patch](engine/moe-fast-read.patch) reads missed experts with parallel direct reads straight into the cache, which on Apple Silicon is memory the GPU reads in place. It also keeps the experts out of the page cache, so they no longer crowd the cache out of RAM.
+
+| Same model, same Mac, same answers | Writing | Reading the prompt |
+|---|---:|---:|
+| stock llama.cpp 1.1.1 | 3.6 to 5.1 tok/s | 2.5 tok/s |
+| NØNOS engine | **10.5 to 11.4 tok/s** | **15.6 to 20.3 tok/s** |
+
+`engine/build.sh` builds it (about five minutes, needs `brew install cmake ninja`). The expert cache is sized from your RAM, so bigger Macs keep more experts in memory and miss less.
 
 For scale: you read at about 5 words a second. Cloud models stream at 40 to 80. Groq and Cerebras chips do 500 and up.
 
@@ -142,13 +161,16 @@ With Tor on, the chat link reader, the agent's web tool and the exit check go th
 
 The Tor panel shows the exit, and **leak test** proves in one click that the exit is Tor and that sandboxed commands cannot reach the internet, loopback or DNS directly. **new identity** asks Tor for fresh circuits. Build progress and exit country need Tor's control port (`ControlPort 9051` and `CookieAuthentication 1` in torrc).
 
+**Tor only** (a switch in the Tor panel) locks it: the Tor switch cannot be turned off, nothing the dashboard sends goes direct, and `get-models.sh` and `engine/build.sh` download through Tor. Models never touch the network at all; each signed receipt records the sockets the model process held while it answered.
+
 `get-models.sh --tor` downloads through Tor too. Hugging Face often rate-limits Tor exits, in which case it says so and you decide.
 
 ## Honest limits
 
 - **It is not Opus.** These are 9 to 35 billion parameter models. They are good company for everyday code, writing, research and private questions. On hard systems work (kernels, unsafe Rust, concurrency) they make mistakes a frontier model would not. Check their work.
 - **Speed is memory bound.** The M5's memory bandwidth sets the ceiling, not the software. More GB/s, more tokens.
-- **Huge models on small RAM exist, slowly.** Streaming experts from SSD runs 284B to 750B models on 24 GB at around one token a second. Fine for one hard question, too slow for an agent. See [docs/GUIDE.md](docs/GUIDE.md#bigger-than-ram).
+- **Bigger than RAM has a cost.** The 180B runs at 11 tok/s, a quarter of the 35B, because about half the experts it needs come from the SSD on each token. Good for hard questions, slow for the agent. The 35B stays the default.
+- **The engine is a patch, not upstream.** It is written for llama.cpp 1.1.1 and Apple Silicon. Other systems fall back to the stock path.
 
 ## Docs
 
