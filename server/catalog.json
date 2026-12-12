@@ -65,7 +65,7 @@
         "-c",
         "32768",
         "--spec-type",
-        "draft-mtp",
+        "draft-mtp,ngram-simple",
         "--spec-draft-n-max",
         "2"
       ],
@@ -111,7 +111,7 @@
         "-c",
         "32768",
         "--spec-type",
-        "draft-mtp",
+        "draft-mtp,ngram-simple",
         "--spec-draft-n-max",
         "2"
       ],
@@ -157,7 +157,7 @@
         "-c",
         "32768",
         "--spec-type",
-        "draft-mtp",
+        "draft-mtp,ngram-simple",
         "--spec-draft-n-max",
         "2"
       ],
@@ -203,7 +203,7 @@
         "-c",
         "32768",
         "--spec-type",
-        "draft-mtp",
+        "draft-mtp,ngram-simple",
         "--spec-draft-n-max",
         "2"
       ],
@@ -249,7 +249,7 @@
         "-c",
         "32768",
         "--spec-type",
-        "draft-mtp",
+        "draft-mtp,ngram-simple",
         "--spec-draft-n-max",
         "2"
       ],
@@ -295,7 +295,7 @@
         "-c",
         "32768",
         "--spec-type",
-        "draft-mtp",
+        "draft-mtp,ngram-simple",
         "--spec-draft-n-max",
         "2"
       ],
@@ -326,7 +326,13 @@
         "uncensored"
       ],
       "uncensored": true,
-      "note": "DeepSeek-V4-Pro distilled into Qwen3.5 9B, heretic uncensored, Q6_K."
+      "note": "DeepSeek-V4-Pro distilled into Qwen3.5 9B, heretic uncensored, Q6_K.",
+      "args": [
+        "-c",
+        "32768",
+        "--spec-type",
+        "ngram-simple"
+      ]
     },
     {
       "id": "deepseek-q4km",

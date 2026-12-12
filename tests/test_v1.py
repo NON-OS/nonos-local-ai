@@ -74,6 +74,17 @@ class PickModel(unittest.TestCase):
             self.assertEqual([m["id"] for m in nl.v1_models()["data"]], ["deepseek"])
 
 
+class ModelFailure(unittest.TestCase):
+    def test_error_mid_stream_is_reported_not_swallowed(self):
+        b = nl.Backend()
+        b.state = "ready"
+        with mock.patch.object(b, "stop"):
+            with self.assertRaises(RuntimeError) as e:
+                b._failed({"message": "Compute error."})
+        self.assertEqual(b.state, "error")
+        self.assertIn("Compute error", str(e.exception))
+
+
 class Door(unittest.TestCase):
     """A web page in the browser must not be able to use the local model."""
 

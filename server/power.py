@@ -131,3 +131,13 @@ class EnergyMeter:
         return {"watts": round(watts, 1), "joules": round(joules, 1), "seconds": round(secs, 1),
                 "j_per_token": round(joules / tokens, 3) if tokens else None,
                 "tokens_per_wh": round(tokens * 3600 / joules) if joules and tokens else None}
+
+
+_CACHE: dict = {"at": 0.0, "value": None}
+
+
+def cached_status(max_age: float = 10) -> dict:
+    """status(), read at most every `max_age` seconds: the dashboard polls every two."""
+    if time.time() - _CACHE["at"] > max_age:
+        _CACHE["value"], _CACHE["at"] = status(), time.time()
+    return _CACHE["value"]

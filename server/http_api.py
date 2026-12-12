@@ -10,6 +10,8 @@ from http.server import BaseHTTPRequestHandler
 from agent import AGENT
 from backend import BACKEND, memory
 from chat_routes import ChatRoutes
+import chats
+import power
 from chats import chat_vault
 from config import DEFAULT_MODEL, HOME, MODELS, SANDBOX, WEB, receipt
 from leaktest import leak_checks
@@ -69,6 +71,7 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                 "model": BACKEND.model, "state": BACKEND.state, "error": BACKEND.error,
                 "model_rss_gb": round(BACKEND.rss_gb(), 1), "tok_s": round(BACKEND.last_tok_s, 1),
                 "memory": memory(), "tor": TOR.status(), "sandbox": str(SANDBOX),
+                "chats_key": chats.KEY_WHERE, "power": power.cached_status(),
             })
         if path == "/api/models":
             out = {}

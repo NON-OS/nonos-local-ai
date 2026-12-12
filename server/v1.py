@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.request
 
@@ -76,6 +77,7 @@ class V1Routes:
             self.close_connection = True
             try:
                 while chunk := r.read1(65536):
+                    BACKEND.last_used = time.time()
                     self.wfile.write(chunk)
                     self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError):

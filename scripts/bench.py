@@ -96,14 +96,14 @@ def run(model: str, extra: list[str], label: str) -> dict:
                              "Cover the log record format, fsync ordering, checkpoints and recovery. "
                              "Write about 300 words."}], 384)
 
-        src = (ROOT / "server/vault.py").read_text()
+        src = (ROOT / "bench/fixtures/edit_file.py.txt").read_text()
         e = chat([{"role": "system", "content": "You edit code. Reply with the whole file and nothing else."},
                   {"role": "user", "content": "Rename the method `list` to `entries` everywhere in this file. "
                    "Return the complete file.\n\n```python\n" + src + "```"}], 2048)
         e["correct"] = "def entries(" in e["text"] and "def list(" not in e["text"]
         out["edit"] = e
 
-        big = (ROOT / "server/setup_plan.py").read_text()
+        big = (ROOT / "bench/fixtures/agent_file.py.txt").read_text()
         sysm = {"role": "system", "content": "You are a coding agent. Project file follows.\n\n" + big}
         a1 = chat([sysm, {"role": "user", "content": "In one sentence, what does detect() return?"}], 64)
         a2 = chat([sysm, {"role": "user", "content": "In one sentence, what does detect() return?"},

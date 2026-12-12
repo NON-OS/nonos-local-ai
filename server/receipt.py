@@ -133,6 +133,7 @@ class Signer:
     def __init__(self, home: Path) -> None:
         self.dir = home / "receipts"
         self.dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(self.dir, 0o700)   # receipts hold questions and answers: this user only
         key_path = self.dir / "device.key"
         if not key_path.exists():
             key = Ed25519PrivateKey.generate()
@@ -148,7 +149,9 @@ class Signer:
     def sign(self, body: dict) -> dict:
         r = {"receipt": VERSION, "id": uuid.uuid4().hex[:16], "created": now(), "device": self.pub_hex, **body}
         r["signature"] = self.key.sign(canonical(r)).hex()
-        (self.dir / f"{r['id']}.json").write_text(json.dumps(r, indent=1, ensure_ascii=False))
+        fd = os.open(self.dir / f"{r['id']}.json", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(r, indent=1, ensure_ascii=False))
         return r
 
     def load(self, rid: str) -> dict | None:

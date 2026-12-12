@@ -175,7 +175,7 @@ class Tor:
 
     def check(self) -> dict:
         try:
-            data = json.loads(self.fetch("https://check.torproject.org/api/ip", timeout=25, isolation="nonos-check"))
+            data = json.loads(self.fetch("https://check.torproject.org/api/ip", timeout=25, isolation="nonos-check", via_tor=True))
             self.checked = {"ok": True, "ip": data.get("IP", ""), "is_tor": bool(data.get("IsTor")),
                             "at": int(time.time())}
         except Exception as e:

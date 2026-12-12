@@ -184,6 +184,11 @@ async function poll() {
       $("#torIp").className = s.tor.ok && s.tor.is_tor ? "ok" : "bad";
     }
     paintPower(s.power);
+    const route = s.tor.enabled && s.tor.running ? "through Tor" : "direct, Tor is off";
+    $("#cWebTxt").textContent = s.tor.enabled && s.tor.running ? "read links · tor" : "read links · direct";
+    $("#cWeb").parentElement.title = `Reads any link or domain you mention, ${route}. Sites see your IP when it is direct.`;
+    const hb = $("#histBadge");
+    if (hb && s.chats_key === "file") { hb.textContent = "KEY IN A FILE"; hb.title = "The Keychain refused the key, so it is in ~/local-ai/chats.key. Chats are encrypted, but the key sits next to them."; }
     paintModels(s);
   } catch {
     $("#state").textContent = "dashboard offline";

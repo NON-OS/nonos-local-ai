@@ -13,6 +13,9 @@ web tool and the Tor check, and both go through Tor when Tor is on.
 from __future__ import annotations
 
 import os
+import shutil
+import threading
+import time
 import signal
 import sys
 import types
@@ -68,8 +71,40 @@ if __name__ in sys.modules:
     sys.modules[__name__].__class__ = _Shared
 
 
+def prune_checkpoints(folder: Path, days: int) -> None:
+    """Undo history older than `days` is copies of old files nobody will undo to. Remove it."""
+    if not folder.is_dir():
+        return
+    cutoff = time.time() - days * 86400
+    for d in folder.glob("*.git"):
+        if d.stat().st_mtime < cutoff:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def battery_watch() -> None:
+    """On battery, a loaded model that nobody uses only costs memory and standby power.
+    Free it after the profile's idle minutes; the next question loads it again."""
+    import power
+    while True:
+        time.sleep(60)
+        try:
+            idle_min = power.cached_status()["idle_unload_min"]
+            busy = any(not j["done"] for j in agent.AGENT.jobs.values())
+            idle = time.time() - getattr(BACKEND, "last_used", time.time())
+            if idle_min and not busy and BACKEND.model and BACKEND.state == "ready" and idle > idle_min * 60:
+                log(f"on battery and idle {int(idle // 60)} min: freeing {BACKEND.model}")
+                BACKEND.stop()
+        except Exception as e:
+            log(f"battery watch: {e}")
+
+
 def main() -> None:
     SANDBOX.mkdir(parents=True, exist_ok=True)
+    for private in ("dashboard.log", "backend.log", "checkpoints", "receipts"):
+        if (HOME / private).exists():
+            os.chmod(HOME / private, 0o700 if (HOME / private).is_dir() else 0o600)
+    prune_checkpoints(HOME / "checkpoints", days=14)
+    threading.Thread(target=battery_watch, daemon=True).start()
     srv = ThreadingHTTPServer((HOST, PORT), Handler)
     srv.daemon_threads = True
     log(f"NONOS Local on http://{HOST}:{PORT}  (models in {HOME}, sandbox {SANDBOX})")

@@ -4,6 +4,7 @@ signing a receipt for each answer."""
 from __future__ import annotations
 
 import re
+import urllib.parse
 import threading
 import time
 import uuid
@@ -62,7 +63,7 @@ class ChatRoutes:
                             break
                         except Exception as e:
                             err = str(e)[:200]
-                    log(f"chat read {url}: {len(text)} chars" + (f", error {err}" if not text else ""))
+                    log(f"chat read {urllib.parse.urlsplit(url).hostname}: {len(text)} chars" + (f", error {err}" if not text else ""))
                     if raw:
                         sources.append({"url": url, "sha256": receipt.sha256_bytes(raw) if receipt else "",
                                         "bytes": len(raw), "via": "tor" if TOR.enabled else "direct",

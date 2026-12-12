@@ -7,6 +7,7 @@ import hashlib
 import json
 import subprocess
 import threading
+import os
 import time
 import uuid
 from pathlib import Path
@@ -29,6 +30,7 @@ class Checkpoints:
         self.git_dir = HOME / "checkpoints" / (hashlib.sha256(str(folder).encode()).hexdigest()[:16] + ".git")
         if not self.git_dir.exists():
             self.git_dir.parent.mkdir(parents=True, exist_ok=True)
+            os.chmod(self.git_dir.parent, 0o700)   # copies of the user's files: this user only
             self.git("init", "-q")
             (self.git_dir / "info").mkdir(exist_ok=True)
             (self.git_dir / "info" / "exclude").write_text("\n".join(["/.git/", *[f"{d}/" for d in SKIP_DIRS]]) + "\n")
@@ -70,6 +72,9 @@ class Agent:
 
     def start(self, task: str, model: str, auto: bool, max_steps: int = 40, folder: str = "", net: str = "off") -> str:
         work = project_folder(folder) if folder else fresh_folder(task)
+        cutoff = time.time() - 3600
+        for jid in [j for j, v in self.jobs.items() if v["done"] and v["events"] and v["events"][-1]["t"] < cutoff]:
+            del self.jobs[jid]   # a finished job's events hold file contents; keep them an hour, not forever
         job = self.new_job(task, model, auto, work, net)
         threading.Thread(target=self._run, args=(job, max_steps), daemon=True).start()
         return job["id"]

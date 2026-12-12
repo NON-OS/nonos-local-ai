@@ -90,6 +90,7 @@ class Backend:
         """Make `key` the loaded model, waiting until it answers."""
         if key not in MODELS:
             raise ValueError(f"unknown model {key}")
+        self.last_used = time.time()
         with self.lock:
             if self.model == key and self.state == "ready" and self.proc and self.proc.poll() is None:
                 return
@@ -104,7 +105,7 @@ class Backend:
                 self.state, self.error = "error", f"port {BACKEND_PORT} is held by another program"
                 raise RuntimeError(self.error)
             self.state, self.model, self.error = "loading", key, ""
-            logf = open(HOME / "backend.log", "ab")
+            logf = os.fdopen(os.open(HOME / "backend.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "ab")
             self.proc = subprocess.Popen(self.command(key), stdout=logf, stderr=logf,
                                          start_new_session=True, cwd=str(HOME))
             log(f"loading {key} (pid {self.proc.pid})")
@@ -154,6 +155,7 @@ class Backend:
         calls: dict[int, dict] = {}
         with urllib.request.urlopen(req, timeout=1800) as r:
             for raw in r:
+                self.last_used = time.time()
                 if stop_flag is not None and stop_flag.is_set():
                     break
                 line = raw.decode("utf-8", "replace").strip()
@@ -163,8 +165,14 @@ class Backend:
                 if data == "[DONE]":
                     break
                 try:
-                    delta = json.loads(data)["choices"][0].get("delta", {})
-                except (ValueError, KeyError, IndexError):
+                    obj = json.loads(data)
+                except ValueError:
+                    continue
+                if obj.get("error"):
+                    self._failed(obj["error"])
+                try:
+                    delta = obj["choices"][0].get("delta", {})
+                except (KeyError, IndexError):
                     continue
                 if n == 1 and receipt and self.proc:
                     # evidence for the receipt: the sockets the model process holds mid-answer
@@ -189,6 +197,16 @@ class Backend:
             self.last_tok_s = n / dt
         if calls:
             yield "tool_calls", [calls[i] for i in sorted(calls)]
+
+    def _failed(self, err) -> None:
+        """The model process answered with an error mid-stream, usually out of GPU memory
+        because something else holds it. Mark it broken so the next question restarts it,
+        and tell the user instead of showing an empty answer."""
+        msg = err.get("message", str(err)) if isinstance(err, dict) else str(err)
+        self.state, self.error = "error", f"the model failed: {msg}"
+        log(self.error)
+        threading.Thread(target=self.stop, daemon=True).start()
+        raise RuntimeError(f"{self.error}. Close other heavy apps; the next question restarts the model.")
 
     def complete(self, key: str, messages: list[dict], **kw) -> str:
         return "".join(p for kind, p in self.stream(key, messages, **kw) if kind == "text")
