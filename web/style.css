@@ -334,3 +334,4 @@ select { max-width: 220px; }
 .stat.lowbat .meter i{background:repeating-linear-gradient(90deg,var(--ink) 0 6px,transparent 6px 9px)}
 .stat.lowbat p{background:var(--ink);color:var(--bg);padding:2px 6px}
 #powerTxt small{font-size:.5em;opacity:.7}
+#powerProf[data-heat="2"], #powerProf[data-heat="3"], #powerProf[data-heat="4"] { color: var(--bad, #e5484d); }

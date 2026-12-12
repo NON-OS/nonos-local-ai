@@ -169,6 +169,9 @@ $("#agentForm").onsubmit = async (e) => {
         if (card && thought && !$("details", card)) card.remove();
         addCard("final", `<div class="lbl">DONE // ${clock((performance.now() - t0) / 1000)} // ${step} STEPS</div>${md(x.text)}`);
         break;
+      case "cool":
+        addCard("changes", `<div class="lbl">COOLING</div>the Mac is hot: resting ${x.seconds} s before the next step`);
+        break;
       case "redacted":
         addCard("changes", `<div class="lbl">SECRETS HIDDEN</div>${x.count} secret${x.count === 1 ? "" : "s"} in ${esc(x.name)} output masked before the model saw them`);
         break;

@@ -57,7 +57,9 @@ export function paintPower(pw) {
   const b = pw && pw.battery;
   $("#powerStat").hidden = !b;
   if (!b) return;
-  $("#powerProf").textContent = { plugged: "CHARGER", battery: "BATTERY", saver: "SAVER" }[pw.profile] || "--";
+  const heat = pw.thermal_name ? ` // ${pw.thermal_name.toUpperCase()}` : "";
+  $("#powerProf").textContent = ({ plugged: "CHARGER", battery: "BATTERY", saver: "SAVER" }[pw.profile] || "--") + heat;
+  $("#powerProf").dataset.heat = pw.thermal ?? "";
   $("#powerTxt").innerHTML = unit(b.percent ?? "--", "%") + (b.watts ? ` <small>${b.watts} W</small>` : "");
   $("#powerBar").style.width = (b.percent || 0) + "%";
   $("#powerStat").classList.toggle("lowbat", pw.profile === "saver");

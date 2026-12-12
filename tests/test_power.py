@@ -70,3 +70,17 @@ class Meter(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Thermal(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(power.parse_thermal("com.apple.system.thermalpressurelevel 0\n"), 0)
+        self.assertEqual(power.parse_thermal("com.apple.system.thermalpressurelevel 2"), 2)
+        self.assertEqual(power.parse_thermal("com.apple.system.thermalpressurelevel 9"), 4)
+        self.assertIsNone(power.parse_thermal(""))
+        self.assertIsNone(power.parse_thermal("garbage"))
+
+    def test_only_a_hot_mac_rests(self):
+        self.assertEqual([power.cool_pause(n) for n in (None, 0, 1)], [0, 0, 0])
+        self.assertGreater(power.cool_pause(2), 0)
+        self.assertGreater(power.cool_pause(3), power.cool_pause(2))

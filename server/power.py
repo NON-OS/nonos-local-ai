@@ -19,6 +19,12 @@ import time
 IDLE_UNLOAD_MIN = {"plugged": None, "battery": 10, "saver": 3}
 SAVER_BELOW_PCT = 20
 
+# macOS thermal pressure, as the OS itself reports it (notifyutil, no sudo):
+# 0 nominal, 1 moderate, 2 heavy, 3 trapping, 4 sleeping
+THERMAL_NAMES = ("cool", "warm", "hot", "critical", "critical")
+# seconds the agent rests between steps at each level, so a fanless Mac sheds heat instead of throttling
+COOL_PAUSE_S = (0, 0, 4, 12, 12)
+
 
 def _signed(v):
     """ioreg hands some signed counters to us as unsigned 64-bit numbers."""
@@ -61,6 +67,26 @@ def low_power_mode() -> bool:
     return any(line.split()[:2] == ["lowpowermode", "1"] for line in out.splitlines())
 
 
+def thermal_level() -> int | None:
+    try:
+        out = subprocess.run(["notifyutil", "-g", "com.apple.system.thermalpressurelevel"],
+                             capture_output=True, text=True, timeout=5).stdout
+    except Exception:
+        return None
+    return parse_thermal(out)
+
+
+def parse_thermal(out: str) -> int | None:
+    parts = out.split()
+    if len(parts) == 2 and parts[1].isdigit():
+        return min(int(parts[1]), len(THERMAL_NAMES) - 1)
+    return None
+
+
+def cool_pause(level: int | None) -> int:
+    return COOL_PAUSE_S[level] if level is not None else 0
+
+
 def read() -> dict | None:
     try:
         raw = subprocess.run(["ioreg", "-rn", "AppleSmartBattery", "-a"],
@@ -88,8 +114,13 @@ def status() -> dict:
                 "several times slower. Plug in for full speed.")
     elif lpm:
         note = "Low Power Mode is on. macOS caps the chip, so the model runs slower."
+    heat = thermal_level()
+    if heat is not None and heat >= 2:
+        note = (f"The Mac is {THERMAL_NAMES[heat]}. macOS slows the chip to cool it, so answers come slower; "
+                "the agent rests a few seconds between steps until it cools.")
     return {"battery": p, "low_power_mode": lpm, "profile": prof,
-            "idle_unload_min": IDLE_UNLOAD_MIN[prof], "note": note}
+            "idle_unload_min": IDLE_UNLOAD_MIN[prof], "note": note,
+            "thermal": heat, "thermal_name": THERMAL_NAMES[heat] if heat is not None else ""}
 
 
 class EnergyMeter:

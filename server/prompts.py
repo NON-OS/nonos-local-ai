@@ -89,6 +89,9 @@ def calls_in_text(reply: str) -> list[dict]:
     return out
 
 
+LAST_STEPS = ("Three steps left. Finish the most important remaining work, then reply DONE: with what works, "
+              "what does not yet, and how you checked.")
+OUT_OF_STEPS = "No steps left. Reply DONE: with what works, what does not yet, and the exact next step."
 NUDGE = ("You did not call a tool and did not finish with DONE:. Continue the task: call the next tool. "
          "If it is complete and verified, reply DONE: with the report.")
 

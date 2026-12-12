@@ -12,9 +12,10 @@ import time
 import uuid
 from pathlib import Path
 
+import power
 from backend import BACKEND
 from config import HOME, SANDBOX, log, receipt
-from prompts import AGENT_SYSTEM, NUDGE, TOOLS, calls_in_text
+from prompts import AGENT_SYSTEM, LAST_STEPS, NUDGE, OUT_OF_STEPS, TOOLS, calls_in_text
 from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
 from sandbox import _LOCAL, NET_MODES, fresh_folder, project_folder, seatbelt_profile
 from signing import SIGNER, model_record, sign_receipt
@@ -120,10 +121,13 @@ class Agent:
                 if job["stop"].is_set():
                     self.emit(job, "stopped")
                     break
+                if step > 1 and (rest := power.cool_pause(power.cached_status()["thermal"])):
+                    self.emit(job, "cool", seconds=rest)
+                    if job["stop"].wait(rest):
+                        continue
                 self.emit(job, "step", n=step)
                 if step == max_steps - 2:
-                    msgs.append({"role": "user", "content": "Three steps left. Finish the most important remaining work, "
-                                 "then reply DONE: with what works, what does not yet, and how you checked."})
+                    msgs.append({"role": "user", "content": LAST_STEPS})
                 reply, native = "", []
                 for kind, piece in BACKEND.stream(job["model"], msgs, max_tokens=4096, temperature=0.2,
                                                   stop_flag=job["stop"], tools=TOOLS, think=False):
@@ -206,8 +210,7 @@ class Agent:
                 msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": fence(name, lab, result[:20000])})
             else:
                 # out of steps: one last turn without tools, so the user gets a report and not just a stop
-                msgs.append({"role": "user", "content": "No steps left. Reply DONE: with what works, what does not "
-                             "yet, and the exact next step."})
+                msgs.append({"role": "user", "content": OUT_OF_STEPS})
                 last = BACKEND.complete(job["model"], msgs, max_tokens=1024, temperature=0.2,
                                         stop_flag=job["stop"], think=False)
                 self.emit(job, "final", text=f"stopped after {max_steps} steps. " + last.split("DONE:", 1)[-1].strip())
