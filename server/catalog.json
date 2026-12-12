@@ -415,11 +415,16 @@
           "name": "IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-IQ2_XS-00002-of-00002.gguf",
           "bytes": 28800138432,
           "sha256": "316b46f3a2dbd68c900f43136ab9449f9dcc3725dfd8c794847c204bc161e113"
+        },
+        {
+          "name": "mtp-Qwen3.8-Flash-Next-Q4_0.gguf",
+          "bytes": 2199652672,
+          "sha256": "70da35359338d15ef5af31f0e0e08998f2a2b3350678be1bbb1a57a376e350c3"
         }
       ],
       "dir": "models/qwen38-flash-next-uncensored-iq2xs",
       "ram_gb": 12.0,
-      "tok_s": 11,
+      "tok_s": 16,
       "tok_s_measured": true,
       "context": 8192,
       "roles": [
@@ -431,7 +436,7 @@
       "engine": "nonos",
       "file": "IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-IQ2_XS-00001-of-00002.gguf",
       "moe_cache": {
-        "reserve_gb": 12,
+        "reserve_gb": 8,
         "experts_gb": 33
       },
       "args": [
@@ -440,9 +445,17 @@
         "on",
         "--jinja",
         "-c",
-        "8192"
+        "8192",
+        "-np",
+        "1",
+        "-md",
+        "{model}/mtp-Qwen3.8-Flash-Next-Q4_0.gguf",
+        "--spec-type",
+        "draft-mtp",
+        "--spec-draft-n-max",
+        "2"
       ],
-      "note": "Qwen3.8-Flash-Next: a 125B mixture of experts plus a 51B n-gram table, 6B used per token, 2-bit GSQ-RCO with the refusal direction removed. 68 GB on disk. Runs on the NØNOS engine (engine/build.sh), which streams the experts from the SSD into a cache sized to your RAM: 11 tok/s on a 24 GB MacBook Air M5."
+      "note": "Qwen3.8-Flash-Next: a 125B mixture of experts plus a 51B n-gram table, 6B used per token, 2-bit GSQ-RCO with the refusal direction removed. 68 GB on disk. Runs on the NØNOS engine (engine/build.sh), which streams the experts from the SSD into a cache sized to your RAM: 16 tok/s on a 24 GB MacBook Air M5, with its own MTP head drafting two tokens ahead."
     }
   ]
 }

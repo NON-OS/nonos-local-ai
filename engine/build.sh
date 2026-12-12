@@ -9,6 +9,7 @@
 # Measured on a MacBook Air M5, 24 GB, Qwen3.8-Flash-Next (125B MoE + 51B n-gram table):
 #   stock     3.6 to 5.1 tok/s writing,  2.5 tok/s reading the prompt
 #   patched  10.8 to 11.7 tok/s writing, 15.6 to 20.3 tok/s reading the prompt
+#   + 10 GB cache, MTP draft, no residency sets: 16.1 to 16.7 tok/s
 #
 # Usage: engine/build.sh [--tor]  builds into ~/local-ai/engine/bin/llama-server
 # Needs: Xcode Command Line Tools, cmake and ninja (brew install cmake ninja)

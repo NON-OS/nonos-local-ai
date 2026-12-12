@@ -99,7 +99,7 @@ index 39715bfc3..e61e17c0a 100644
      // list of [first, last) byte ranges within a file
      using ranges = std::vector<std::pair<size_t, size_t>>;
 diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
-index db30860ca..044521565 100644
+index db30860ca..6d34b8e0e 100644
 --- a/src/llama-moe-cache.cpp
 +++ b/src/llama-moe-cache.cpp
 @@ -6,6 +6,12 @@
@@ -187,7 +187,30 @@ index db30860ca..044521565 100644
  struct moe_cache_lru {
      static constexpr int   n_class  = 8; // floor(log2(1/(1 - 2^(-1/crf_half_life)))) = 7, class of CRF_max for half-life of 128
      static constexpr float crf_half_life = 128.0f; // tokens
-@@ -935,6 +1006,8 @@ struct llama_moe_cache::impl {
+@@ -862,11 +933,14 @@ struct llama_moe_cache::impl {
+         return n;
+     }
+ 
++    mutable int64_t prof_calls = 0, prof_wait_us = 0, prof_read_us = 0, prof_total_us = 0;
++
+     bool copy(ggml_backend_t backend, const ggml_tensor * src, ggml_tensor * dst, ggml_cgraph * graph) {
+         const auto it = layer_of.find(src);
+         if (it == layer_of.end()) {
+             return false;
+         }
++        const int64_t prof_t0 = ggml_time_us();
+         const int32_t il      = it->second.first;
+         const bool    has_cpu = it->second.second;
+         layer & l = layers[il];
+@@ -905,6 +979,7 @@ struct llama_moe_cache::impl {
+         ids.resize(ggml_nelements(sel));
+         ggml_backend_tensor_get_async(backend, sel, ids.data(), 0, ggml_nbytes(sel));
+         ggml_backend_synchronize(backend);
++        prof_wait_us += ggml_time_us() - prof_t0;
+ 
+         if (trace != nullptr) {
+             write_trace(il, n_used);
+@@ -935,6 +1010,8 @@ struct llama_moe_cache::impl {
  
          // upload the missing experts, consecutive experts going to consecutive slots are uploaded together
          size_t bytes = 0;
@@ -196,7 +219,7 @@ index db30860ca..044521565 100644
          for (size_t ip = 0; ip < l.experts.size(); ++ip) {
              const ggml_tensor * w    = l.experts[ip];
              ggml_tensor       * bank = g.banks[ip];
-@@ -944,7 +1017,34 @@ struct llama_moe_cache::impl {
+@@ -944,7 +1021,39 @@ struct llama_moe_cache::impl {
                  while (i + n < fills.size() && fills[i + n].expert == fills[i].expert + (int32_t) n && fills[i + n].slot == fills[i].slot + (int32_t) n) {
                      n++;
                  }
@@ -222,7 +245,12 @@ index db30860ca..044521565 100644
 +                    }
 +                    uint8_t * dst = (uint8_t *) bank->data + fills[i].slot*expert_size;
 +                    const size_t total = n*expert_size;
-+                    const size_t piece = 1u << 20;
++                    static const size_t piece = [] {
++                        // small misses need small pieces to keep enough reads in flight for the SSD
++                        const char * v = getenv("LLAMA_MOE_FAST_READ_KB");
++                        const long kb = v ? atol(v) : 1024;
++                        return (size_t) std::clamp(kb, 16L, 8192L) * 1024;
++                    }();
 +                    for (size_t o = 0; o < total; o += piece) {
 +                        reads.push_back({ fd, file_off + o, dst + o, std::min(piece, total - o) });
 +                    }
@@ -232,11 +260,14 @@ index db30860ca..044521565 100644
                  bytes += n*expert_size;
                  for (int k = 0; k < LLAMA_MOE_CACHE_SCALE_COUNT; ++k) {
                      if (ggml_tensor * scale_bank = g.scale_banks[ip][k]) {
-@@ -958,6 +1058,11 @@ struct llama_moe_cache::impl {
+@@ -958,6 +1067,14 @@ struct llama_moe_cache::impl {
              }
          }
  
-+        if (!moe_fast_read_all(reads)) {
++        const int64_t prof_r0 = ggml_time_us();
++        const bool read_ok = moe_fast_read_all(reads);
++        prof_read_us += ggml_time_us() - prof_r0;
++        if (!read_ok) {
 +            // the weights file is open and mapped, so a failed read means the disk itself failed
 +            GGML_ABORT("moe cache: reading experts from the model file failed");
 +        }
@@ -244,3 +275,24 @@ index db30860ca..044521565 100644
          stats & st = ids.size() <= (size_t) 8*n_expert_used ? stats_small : stats_large;
          st.hits   += n_hit;
          st.misses += fills.size() + cpu.size();
+@@ -966,6 +1083,8 @@ struct llama_moe_cache::impl {
+ 
+         // the next copy synchronizes the backend before it changes the slot map again
+         ggml_backend_tensor_set_async(backend, dst, l.slot_map->data, 0, ggml_nbytes(l.slot_map));
++        prof_calls++;
++        prof_total_us += ggml_time_us() - prof_t0;
+ 
+         return true;
+     }
+@@ -979,6 +1098,11 @@ struct llama_moe_cache::impl {
+             LLAMA_LOG_INFO("llama_moe_cache: %s: hits = %zu, misses = %zu (%zu on the CPU), hit rate = %.2f%%, uploaded = %.2f MiB\n",
+                 name, st.hits, st.misses, st.cpu, 100.0*st.hits/n, st.bytes/1024.0/1024.0);
+         };
++        if (prof_calls > 0) {
++            LLAMA_LOG_INFO("llama_moe_cache: %lld layer fills, waiting for the router %.1f ms, reading experts %.1f ms, whole fill %.1f ms (per fill %.0f / %.0f / %.0f us)\n",
++                (long long) prof_calls, prof_wait_us/1e3, prof_read_us/1e3, prof_total_us/1e3,
++                (double) prof_wait_us/prof_calls, (double) prof_read_us/prof_calls, (double) prof_total_us/prof_calls);
++        }
+         log("ubatch <= 8", stats_small);
+         log("ubatch  > 8", stats_large);
+         if (stats_copy.hits > 0) {

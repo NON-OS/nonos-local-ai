@@ -32,8 +32,8 @@ def engine_binary(m: dict) -> str:
 def moe_cache_mib(spec: dict) -> int:
     """How much of the GPU's memory the expert cache gets, from this Mac's RAM.
     Metal lets the GPU use about three quarters of RAM; the rest of the model, the context
-    and macOS need `reserve_gb` of that. Measured on 24 GB: 6 GB of cache runs, 8 GB can
-    run the GPU out of memory mid-answer. Never more than all the experts."""
+    and macOS need `reserve_gb` of that. Measured on 24 GB: 9 to 10 GB is fastest, 12 GB
+    starts to squeeze RAM and 14 GB swaps. Never more than all the experts."""
     ram_gb = int(subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True).stdout) / 2**30
     gb = ram_gb * 0.75 - spec.get("reserve_gb", 12)
     return int(max(1, min(gb, spec.get("experts_gb", gb))) * 1024)
@@ -136,8 +136,10 @@ class Backend:
                 raise RuntimeError(self.error)
             self.state, self.model, self.error = "loading", key, ""
             logf = os.fdopen(os.open(HOME / "backend.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "ab")
+            # engine models run without Metal residency sets: measured faster (13.4 against 11 tok/s)
+            env = {**os.environ, **({"GGML_METAL_NO_RESIDENCY": "1"} if MODELS[key].get("engine") == "nonos" else {})}
             self.proc = subprocess.Popen(self.command(key), stdout=logf, stderr=logf,
-                                         start_new_session=True, cwd=str(HOME))
+                                         start_new_session=True, cwd=str(HOME), env=env)
             log(f"loading {key} (pid {self.proc.pid})")
             t0 = time.time()
             while time.time() - t0 < timeout:

@@ -19,15 +19,15 @@ def ram(gb):
 
 
 class CacheSize(unittest.TestCase):
-    spec = {"reserve_gb": 12, "experts_gb": 33}
+    spec = {"reserve_gb": 8, "experts_gb": 33}
 
     def test_24_gb_mac(self):
         with ram(24):
-            self.assertEqual(backend.moe_cache_mib(self.spec), 6 * 1024)
+            self.assertEqual(backend.moe_cache_mib(self.spec), 10 * 1024)
 
     def test_bigger_mac_gets_more(self):
         with ram(48):
-            self.assertEqual(backend.moe_cache_mib(self.spec), 24 * 1024)
+            self.assertEqual(backend.moe_cache_mib(self.spec), 28 * 1024)
 
     def test_never_more_than_all_experts(self):
         with ram(128):
@@ -35,6 +35,8 @@ class CacheSize(unittest.TestCase):
 
     def test_small_mac_still_gets_a_cache(self):
         with ram(16):
+            self.assertEqual(backend.moe_cache_mib(self.spec), 4 * 1024)
+        with ram(8):
             self.assertEqual(backend.moe_cache_mib(self.spec), 1024)
 
 
