@@ -18,13 +18,15 @@ from tools import strip_html
 from tor import TOR
 
 
-URL_RE = re.compile(r"\b(?:https?://[^\s<>\"')]+|(?:[a-z0-9-]+\.)+(?:com|org|net|io|ai|dev|app|software|xyz|co|me|info|tech|gg|sh)(?:/[^\s<>\"')]*)?)", re.I)
+URL_RE = re.compile(r"\b(?:https?://[^\s<>\"')]+|(?:[a-z0-9-]+\.)+(?:com|org|net|io|ai|dev|app|software|xyz|co|me|info|tech|gg|sh)(?![\w-])(?:/[^\s<>\"')]*)?)", re.I)
+CODE_RE = re.compile(r"```.*?(?:```|$)|`[^`\n]*`", re.S)
 
 
 def links_in(text: str) -> list[str]:
     """URLs and bare domains in a message, at most three, as https URLs."""
     out = []
-    for m in URL_RE.findall(text):
+    # code is never a list of links: re.compile is not re.com, out.append is not out.app
+    for m in URL_RE.findall(CODE_RE.sub(" ", text)):
         u = m.rstrip(".,;:!?")
         if not u.lower().startswith("http"):
             u = "https://" + u
