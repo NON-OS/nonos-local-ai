@@ -120,6 +120,9 @@ class Agent:
                     self.emit(job, "stopped")
                     break
                 self.emit(job, "step", n=step)
+                if step == max_steps - 2:
+                    msgs.append({"role": "user", "content": "Three steps left. Finish the most important remaining work, "
+                                 "then reply DONE: with what works, what does not yet, and how you checked."})
                 reply, native = "", []
                 for kind, piece in BACKEND.stream(job["model"], msgs, max_tokens=4096, temperature=0.2,
                                                   stop_flag=job["stop"], tools=TOOLS, think=False):
@@ -201,7 +204,12 @@ class Agent:
                 lab = f"{label}={str(args.get(label, ''))[:160]}" if label and args.get(label) is not None else ""
                 msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": fence(name, lab, result[:20000])})
             else:
-                self.emit(job, "final", text=f"stopped after {max_steps} steps")
+                # out of steps: one last turn without tools, so the user gets a report and not just a stop
+                msgs.append({"role": "user", "content": "No steps left. Reply DONE: with what works, what does not "
+                             "yet, and the exact next step."})
+                last = "".join(p for k, p in BACKEND.stream(job["model"], msgs, max_tokens=1024, temperature=0.2,
+                                                            stop_flag=job["stop"], think=False) if k == "text")
+                self.emit(job, "final", text=f"stopped after {max_steps} steps. " + last.split("DONE:", 1)[-1].strip())
             try:
                 changed = cps.git("diff", "--stat", start_commit).strip()
                 cps.snap("agent end")
