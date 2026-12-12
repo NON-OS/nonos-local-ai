@@ -73,7 +73,7 @@ We measured that path on the M5's SSD: 16 KB page faults, one at a time, give 0.
 | Same model, same Mac, same answers | Writing | Reading the prompt |
 |---|---:|---:|
 | stock llama.cpp 1.1.1 | 3.6 to 5.1 tok/s | 2.5 tok/s |
-| NØNOS engine | **18.1 to 18.3 tok/s**, code edits **25.8** | **15.6 to 20.3 tok/s** |
+| NØNOS engine | **18.1 to 18.3 tok/s**, code edits **25.8** | **33 tok/s** |
 
 Five things took it from 3.6 to 18 on prose and 25.8 on code edits, each measured on its own:
 
@@ -82,6 +82,7 @@ Five things took it from 3.6 to 18 on prose and 25.8 on code edits, each measure
 3. **The model's own MTP head drafts two tokens ahead**, and the 180B checks both in one pass: 16.1 to 16.4 tok/s, four runs out of four on the charger, temperature 0. With the chat's normal sampling (temperature 0.6) fewer drafts land and it writes at 13 to 15 tok/s.
 4. **Split-phase experts.** When a layer's router picks its experts, the GPU computes the ones already in the cache while the SSD reads the missing ones, then computes those. Before, the GPU sat idle for every read. Each part reads the other's experts as zero, so the answers are bit-identical (checked by hash on every run): 16.8 to 18.3 tok/s on the same prompt. `LLAMA_MOE_SPLIT=0` turns it off.
 5. **Draft length per task.** Chat drafts three tokens ahead: 18.1 tok/s on prose against 17.0 with two. The agent drafts four, because an edited file repeats the file it just read and nearly every draft lands (718 of 723): code edits went from 19.9 to **25.8 tok/s**. Four is too many for prose (16.8), so each request asks for its own length.
+6. **Small prompt chunks.** llama.cpp reads a prompt in chunks of 512 tokens, and for any chunk of 32 tokens or more it copies every expert of a layer to the GPU, all 512 of them. On a model whose experts live on the SSD, that is most of the model per chunk. Chunks of 8 tokens go through the expert cache instead and read only the experts their tokens use: a 1383-token prompt in 42 s instead of 86 s (33 tok/s), and the agent rereads its prompt at every step. Chunks must stay larger than the draft length plus one, which is why drafts stop at four.
 
 What did not help, so it is not in the patch:
 
