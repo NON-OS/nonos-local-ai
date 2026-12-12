@@ -152,14 +152,18 @@ class Backend:
 
     def stream(self, key: str, messages: list[dict], *, max_tokens: int = 4096,
                temperature: float = 0.6, stop_flag: threading.Event | None = None,
-               think: bool = True, tools: list | None = None):
+               think: bool = True, tools: list | None = None, purpose: str = "chat"):
         """Yield ("text"|"think", piece) from the loaded model, streaming.
-        think=False asks the model to answer straight away, without a hidden reasoning pass."""
+        think=False asks the model to answer straight away, without a hidden reasoning pass.
+        purpose picks the draft length from the model's "draft" table: code edits repeat what the model
+        just read, so the agent drafts further ahead than chat."""
         self.ensure(key)
         req_body = {"model": self.request_model(key), "messages": messages,
                     "max_tokens": max_tokens, "temperature": temperature, "stream": True}
         if tools:
             req_body["tools"] = tools
+        if purpose in MODELS[key].get("draft", {}):
+            req_body["speculative.n_max"] = MODELS[key]["draft"][purpose]
         if not think:
             if MODELS[key]["kind"] == "lamq":
                 req_body["reasoning_effort"] = "none"

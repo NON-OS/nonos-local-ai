@@ -1,5 +1,7 @@
 """The NØNOS engine: which binary runs a model, and how big its expert cache is on each Mac."""
 
+import io
+import json
 import os
 import sys
 import tempfile
@@ -67,3 +69,25 @@ class WarmUp(unittest.TestCase):
     def test_a_dead_server_only_costs_time(self):
         # nothing listens on this port: the warm-up must not raise, the first answer is just slower
         self.assertGreaterEqual(engine.warm_up(9, "x", tokens=1), 0.0)
+
+
+class DraftPerPurpose(unittest.TestCase):
+    def body_for(self, purpose, spec):
+        sent = {}
+
+        def fake_open(req, timeout=0):
+            sent.update(json.loads(req.data))
+            return io.BytesIO(b"data: [DONE]\n")
+        b = backend.Backend()
+        with mock.patch.dict(backend.MODELS, {"m": spec}), mock.patch.object(b, "ensure"), \
+                mock.patch.object(backend.urllib.request, "urlopen", fake_open):
+            list(b.stream("m", [{"role": "user", "content": "x"}], purpose=purpose))
+        return sent
+
+    def test_agent_drafts_further_than_chat(self):
+        spec = {"kind": "llama", "draft": {"chat": 3, "agent": 4}}
+        self.assertEqual(self.body_for("chat", spec)["speculative.n_max"], 3)
+        self.assertEqual(self.body_for("agent", spec)["speculative.n_max"], 4)
+
+    def test_models_without_a_table_keep_the_server_default(self):
+        self.assertNotIn("speculative.n_max", self.body_for("agent", {"kind": "llama"}))

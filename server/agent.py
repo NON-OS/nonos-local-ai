@@ -130,7 +130,8 @@ class Agent:
                     msgs.append({"role": "user", "content": LAST_STEPS})
                 reply, native = "", []
                 for kind, piece in BACKEND.stream(job["model"], msgs, max_tokens=4096, temperature=0.2,
-                                                  stop_flag=job["stop"], tools=TOOLS, think=False):
+                                                  stop_flag=job["stop"], tools=TOOLS, think=False,
+                                                  purpose="agent"):
                     if kind == "tool_calls":
                         native = piece
                         continue
