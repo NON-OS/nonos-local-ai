@@ -139,7 +139,7 @@ function paintModels(st) {
   $$(".model").forEach((b) => {
     const k = b.dataset.key;
     b.classList.toggle("on", !!st && st.model === k && st.state === "ready");
-    b.classList.toggle("loading", !!st && st.model === k && st.state === "loading");
+    b.classList.toggle("loading", !!st && st.model === k && (st.state === "loading" || st.state === "warming"));
     b.classList.toggle("picked", k === state.current);
   });
 }
@@ -170,7 +170,7 @@ async function poll() {
     $("#rss").textContent = s.model_rss_gb ? s.model_rss_gb : "--";
     $("#toks").textContent = s.tok_s ? s.tok_s : "--";
     $("#state").textContent = s.model ? `${s.model} · ${s.state}` : "idle";
-    $("#state").className = { ready: "ok", error: "bad", loading: "warn" }[s.state] || "";
+    $("#state").className = { ready: "ok", error: "bad", loading: "warn", warming: "warn" }[s.state] || "";
     $("#sandbox").textContent = s.sandbox.replace(/^\/Users\/[^/]+/, "~");
     $("#aFolder").placeholder = "empty = a new folder for this task";
     $("#sandbox").title = s.sandbox;
