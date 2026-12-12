@@ -10,7 +10,7 @@ import time
 import uuid
 
 from backend import BACKEND
-from config import DEFAULT_MODEL, log, receipt
+from config import DEFAULT_MODEL, MODELS, log, receipt
 from prompts import CHAT_RULES, COUNCIL_REVIEW
 from safety import FetchRefused
 from signing import SIGNER, model_record, sign_receipt
@@ -48,7 +48,8 @@ class ChatRoutes:
             question = messages[-1].get("content", "") if messages else ""
             sources: list[dict] = []
             answer = ""
-            grounding = CHAT_RULES
+            label = MODELS.get(body.get("model", DEFAULT_MODEL), {}).get("label", "")
+            grounding = (f"You are {label}, running in NØNOS LOCAL. " if label else "") + CHAT_RULES
             isolation = "nonos-chat-" + uuid.uuid4().hex[:12]       # own Tor circuit per chat request
             if body.get("web", True) and messages and messages[-1].get("role") == "user":
                 pages, failed = [], []
