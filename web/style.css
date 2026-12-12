@@ -308,3 +308,23 @@ select { max-width: 220px; }
 .idle-card ul { list-style: none; padding: 0; margin: 18px auto 0; text-align: left; display: inline-block; }
 .idle-card li { padding-left: 22px; position: relative; margin: 6px 0; }
 .idle-card li::before { content: "▶"; position: absolute; left: 0; top: 2px; font-size: 11px; }
+
+/* chat history */
+.chatgrid { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px 1fr; gap: 22px; }
+.chatcol { display: flex; flex-direction: column; gap: 16px; min-height: 0; min-width: 0; }
+.history { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 22px 12px 12px; }
+.history .wide { width: 100%; }
+.history input { font: 13px var(--mono); padding: 6px 8px; width: 100%; }
+#histList { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; }
+#histList li { display: flex; align-items: center; gap: 6px; padding: 7px 8px; cursor: pointer; border: 1px solid transparent; font-size: 15px; line-height: 1.2; }
+#histList li:hover { border-color: var(--ink); }
+#histList li.on { background: var(--ink); color: var(--bg); }
+#histList li .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#histList li .d { font: 10px var(--mono); opacity: .6; flex: none; }
+#histList li .x { font: 11px var(--mono); padding: 0 5px; background: transparent; color: inherit; border: 1px solid currentColor; box-shadow: none; opacity: 0; flex: none; }
+#histList li:hover .x, #histList li .x.sure { opacity: 1; }
+#histList li .x.sure { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+#histList li input { font: 15px var(--body); padding: 2px 4px; flex: 1; min-width: 0; }
+#histList .none { cursor: default; color: var(--ink3); font: 12px var(--mono); letter-spacing: 1px; }
+@media (max-width: 1400px) { .chatgrid { grid-template-columns: 210px 1fr; } }
+@media (max-width: 1100px) { .chatgrid { grid-template-columns: 1fr; } .history { display: none; } }

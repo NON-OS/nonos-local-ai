@@ -7,7 +7,9 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const state = {
   models: {},
   current: null,
-  chat: JSON.parse(localStorage.getItem("nl.chat") || "[]"),
+  chat: [],
+  chatId: null,
+  chats: [],
   busy: false,
   job: null,
   lastJob: null,
@@ -151,7 +153,7 @@ async function poll() {
     $("#state").textContent = s.model ? `${s.model} · ${s.state}` : "idle";
     $("#state").className = { ready: "ok", error: "bad", loading: "warn" }[s.state] || "";
     $("#sandbox").textContent = s.sandbox.replace(/^\/Users\/[^/]+/, "~");
-    $("#aFolder").placeholder = `empty = ${s.sandbox.replace(/^\/Users\/[^/]+/, "~")}`;
+    $("#aFolder").placeholder = "empty = a new folder for this task";
     $("#sandbox").title = s.sandbox;
     $("#footState").textContent = `127.0.0.1 // ${s.model ? s.model.toUpperCase() + " " + s.state.toUpperCase() : "NO MODEL LOADED"}`;
 
@@ -214,7 +216,6 @@ $("#torNew").onclick = async () => {
 function openTab(name) {
   $$("[data-tab]").forEach((x) => x.classList.toggle("on", x.dataset.tab === name));
   $$(".tab").forEach((t) => t.classList.toggle("on", t.id === "tab-" + name));
-  $("#newChat").hidden = name !== "chat";
   if (name === "setup") loadSetup();
 }
 $$("[data-tab]").forEach((b) => (b.onclick = () => openTab(b.dataset.tab)));
@@ -273,7 +274,91 @@ function renderChat() {
     d.dataset.raw = m.content;
   }
 }
-const saveChat = () => localStorage.setItem("nl.chat", JSON.stringify(state.chat.slice(-200)));
+// Chats are saved on this Mac by the server, encrypted (AES-256-GCM, key in the macOS Keychain).
+// The browser keeps only which chat is open.
+async function saveChat() {
+  if (!state.chat.length) return;
+  const r = await api("/api/chats/save", { id: state.chatId, messages: state.chat }).catch(() => null);
+  if (!r || r.missing || r.error) return;
+  state.chatId = r.id;
+  localStorage.setItem("nl.chatId", r.id);
+  loadHistory();
+}
+async function loadHistory() {
+  const r = await api("/api/chats").catch(() => null);
+  if (!r || r.missing) return ($(".history").hidden = true);
+  state.chats = r.chats;
+  renderHistory();
+}
+function ago(t) {
+  const s = Date.now() / 1000 - t;
+  if (s < 3600) return Math.max(1, Math.round(s / 60)) + "m";
+  if (s < 86400) return Math.round(s / 3600) + "h";
+  return Math.round(s / 86400) + "d";
+}
+function renderHistory() {
+  const q = $("#histFind").value.trim().toLowerCase();
+  const list = state.chats.filter((c) => !q || c.title.toLowerCase().includes(q));
+  const ul = $("#histList");
+  ul.innerHTML = list.length ? "" : `<li class="none">${q ? "no match" : "nothing saved yet"}</li>`;
+  for (const c of list) {
+    const li = document.createElement("li");
+    li.className = c.id === state.chatId ? "on" : "";
+    li.title = "Click to open, double-click to rename";
+    li.innerHTML = `<span class="t">${esc(c.title)}</span><span class="d">${ago(c.updated)}</span><button type="button" class="x" title="delete">✕</button>`;
+    li.onclick = () => openChat(c.id);
+    li.ondblclick = (e) => { e.stopPropagation(); renameChat(li, c); };
+    const x = $(".x", li);
+    x.onclick = async (e) => {
+      e.stopPropagation();
+      if (!x.classList.contains("sure")) { x.classList.add("sure"); x.textContent = "sure?"; setTimeout(() => { x.classList.remove("sure"); x.textContent = "✕"; }, 2500); return; }
+      await api("/api/chats/delete", { id: c.id });
+      if (c.id === state.chatId) startNewChat();
+      loadHistory();
+    };
+    ul.appendChild(li);
+  }
+}
+function renameChat(li, c) {
+  const t = $(".t", li);
+  const input = document.createElement("input");
+  input.value = c.title;
+  t.replaceWith(input);
+  input.focus(); input.select();
+  const done = async (keep) => {
+    if (keep && input.value.trim() && input.value !== c.title) await api("/api/chats/rename", { id: c.id, title: input.value.trim() });
+    loadHistory();
+  };
+  input.onkeydown = (e) => { if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); };
+  input.onblur = () => done(true);
+  input.onclick = (e) => e.stopPropagation();
+}
+async function openChat(id) {
+  if (state.busy) return;
+  const c = await api("/api/chats/" + id).catch(() => null);
+  if (!c || c.missing) return loadHistory();
+  state.chat = c.messages; state.chatId = id;
+  localStorage.setItem("nl.chatId", id);
+  renderChat(); renderHistory();
+  $("#chatStatus").textContent = "";
+}
+function startNewChat() {
+  if (state.busy) return;
+  state.chat = []; state.chatId = null;
+  localStorage.removeItem("nl.chatId");
+  renderChat(); renderHistory();
+  $("#chatStatus").textContent = "";
+  $("#chatIn").focus();
+}
+$("#histNew").onclick = startNewChat;
+$("#histFind").oninput = renderHistory;
+// One-time move of a chat kept by older versions in the browser's own storage.
+async function migrateOldChat() {
+  const old = JSON.parse(localStorage.getItem("nl.chat") || "[]");
+  if (!old.length) return;
+  const r = await api("/api/chats/save", { messages: old }).catch(() => null);
+  if (r && r.id) localStorage.removeItem("nl.chat");
+}
 
 let chatAbort = null;
 $("#chatForm").onsubmit = async (e) => {
@@ -352,7 +437,6 @@ $("#chatForm").onsubmit = async (e) => {
   chatAbort = null;
 };
 $("#chatStop").onclick = () => chatAbort?.abort();
-$("#newChat").onclick = () => { if (state.busy) return; state.chat = []; saveChat(); renderChat(); $("#chatStatus").textContent = ""; };
 enterSends($("#chatIn"), $("#chatForm"));
 
 // ------------------------------------------------------------------ council
@@ -460,10 +544,10 @@ $("#agentForm").onsubmit = async (e) => {
 
   $("#agentLog").innerHTML = "";
   $("#taint").hidden = true;
-  const where = folder || $("#aFolder").placeholder.replace(/^empty = /, "");
-  addCard("task", `<div class="lbl">TASK // ${esc(where)}${net === "tor" ? " // INTERNET VIA TOR" : ""}</div><div>${esc(task)}</div>`);
+  const taskCard = addCard("task", `<div class="lbl">TASK // <span class="where">${esc(folder || "new folder")}</span>${net === "tor" ? " // INTERNET VIA TOR" : ""}</div><div>${esc(task)}</div>`);
   const r = await api("/api/agent/start", { task, model: $("#aModel").value, auto: $("#aAuto").checked, folder, net });
   if (r.error) return void addCard("error", esc(r.error));
+  if (r.folder) $(".where", taskCard).textContent = r.folder.replace(/^\/Users\/[^/]+/, "~");
 
   const id = r.id, t0 = performance.now();
   state.job = state.lastJob = id;
@@ -644,6 +728,12 @@ async function loadSetup() {
 // ------------------------------------------------------------------ start
 loadModels();
 renderChat();
+migrateOldChat().then(async () => {
+  await loadHistory();
+  const last = localStorage.getItem("nl.chatId");
+  if (last && state.chats.some((c) => c.id === last)) openChat(last);
+});
+document.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "n" && e.shiftKey) { e.preventDefault(); openTab("chat"); startNewChat(); } });
 poll();
 torStatus();
 setInterval(poll, 2000);

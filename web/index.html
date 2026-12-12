@@ -72,10 +72,18 @@
     <button data-tab="agent"><i>03</i>AGENT</button>
     <button data-tab="setup"><i>04</i>MACHINE</button>
     <span class="grow"></span>
-    <button id="newChat" class="ghost">new chat</button>
   </nav>
 
   <section id="tab-chat" class="tab on">
+   <div class="chatgrid">
+    <aside class="history box">
+      <span class="legend">[ CHATS ]</span>
+      <span class="badge" title="Saved on this Mac, encrypted with AES-256-GCM. The key is in your macOS Keychain.">ENCRYPTED</span>
+      <button type="button" id="histNew" class="ghost wide">+ new chat</button>
+      <input id="histFind" placeholder="search titles" spellcheck="false">
+      <ul id="histList"></ul>
+    </aside>
+    <div class="chatcol">
     <div id="log" class="log"></div>
     <form id="chatForm" class="composer" data-label="ASK">
       <textarea id="chatIn" rows="3" placeholder="Ask anything. Enter sends, Shift+Enter makes a new line."></textarea>
@@ -86,6 +94,8 @@
         <span class="actions"><button type="button" id="chatStop" class="ghost" hidden>stop</button><button>SEND</button></span>
       </div>
     </form>
+    </div>
+   </div>
   </section>
 
   <section id="tab-council" class="tab">

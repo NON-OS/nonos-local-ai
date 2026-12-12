@@ -37,6 +37,10 @@ try:
     import receipt
 except ImportError:          # cryptography missing: everything works, answers are just not signed
     receipt = None
+try:
+    import vault
+except ImportError:          # cryptography missing: chats then live only in the browser
+    vault = None
 
 ROOT = Path(__file__).resolve().parent.parent
 HOME = Path(os.environ.get("NONOS_LOCAL_HOME", Path.home() / "local-ai"))
@@ -109,11 +113,23 @@ class Backend:
         return "default_model" if MODELS[key]["kind"] == "mlx" else key
 
     def alive(self) -> bool:
-        try:
-            with urllib.request.urlopen(f"http://{HOST}:{BACKEND_PORT}/v1/models", timeout=2):
-                return True
-        except Exception:
-            return False
+        """True when the backend answers and has finished loading (llama-server says 503 while it loads)."""
+        for path in ("/health", "/v1/models"):
+            try:
+                with urllib.request.urlopen(f"http://{HOST}:{BACKEND_PORT}{path}", timeout=2):
+                    return True
+            except urllib.error.HTTPError as e:
+                if e.code != 404:
+                    return False
+            except Exception:
+                return False
+        return False
+
+    @staticmethod
+    def _port_busy() -> bool:
+        with socket.socket() as sk:
+            sk.settimeout(0.5)
+            return sk.connect_ex((HOST, BACKEND_PORT)) == 0
 
     def stop(self) -> None:
         with self.lock:
@@ -136,6 +152,15 @@ class Backend:
             if self.model == key and self.state == "ready" and self.proc and self.proc.poll() is None:
                 return
             self._stop_locked()
+            # A server from an earlier run can hold the port for a few seconds while it exits.
+            # Starting now would fail to bind, and the dying server would look "ready".
+            for _ in range(30):
+                if not self._port_busy():
+                    break
+                time.sleep(0.5)
+            else:
+                self.state, self.error = "error", f"port {BACKEND_PORT} is held by another program"
+                raise RuntimeError(self.error)
             self.state, self.model, self.error = "loading", key, ""
             logf = open(HOME / "backend.log", "ab")
             self.proc = subprocess.Popen(self.command(key), stdout=logf, stderr=logf,
@@ -146,7 +171,7 @@ class Backend:
                 if self.proc.poll() is not None:
                     self.state, self.error = "error", f"{key} exited with {self.proc.returncode}; see backend.log"
                     raise RuntimeError(self.error)
-                if self.alive():
+                if self.alive() and self.proc.poll() is None:
                     self.state = "ready"
                     log(f"{key} ready in {time.time() - t0:.0f} s")
                     return
@@ -453,6 +478,22 @@ TOR = Tor()
 # ---------------------------------------------------------------- receipts
 
 SIGNER = receipt.Signer(HOME) if receipt else None
+
+_VAULT = None
+_VAULT_LOCK = threading.Lock()
+
+
+def chat_vault():
+    """The encrypted chat store, opened on first use (the key comes from the Keychain)."""
+    global _VAULT
+    if vault is None:
+        raise RuntimeError("chat history needs the cryptography package")
+    with _VAULT_LOCK:
+        if _VAULT is None:
+            key, where = vault.load_key(HOME)
+            _VAULT = vault.Vault(HOME / "chats", key)
+            log(f"chat history: encrypted, key in the {where}")
+        return _VAULT
 FINGERPRINTS = receipt.Fingerprints(HOME) if receipt else None
 
 
@@ -519,6 +560,19 @@ def project_folder(p: str) -> Path:
         if path == bad or bad in path.parents or path in bad.parents:
             raise PermissionError(f"{p} is or contains a protected path")
     return path
+
+
+def fresh_folder(task: str) -> Path:
+    """A new, empty folder for a task given without a project: workspace/<date>-<first words of the task>.
+    Every task starts clean, so one job never wanders into what an earlier job left behind."""
+    words = re.findall(r"[a-z0-9]+", task.lower())[:5]
+    slug = "-".join(words)[:48].strip("-") or "task"
+    base = SANDBOX / f"{time.strftime('%Y%m%d-%H%M%S')}-{slug}"
+    path, n = base, 2
+    while path.exists():
+        path, n = Path(f"{base}-{n}"), n + 1
+    path.mkdir(parents=True)
+    return path.resolve()
 
 
 PROTECTED_SUFFIXES = (".key", ".pem", ".seed")
@@ -976,8 +1030,18 @@ AGENT_SYSTEM = """You are an autonomous coding agent on the user's Mac. You work
 You finish tasks yourself. You do not ask the user questions; you make reasonable choices and say what you chose.
 Use the tools to act. Call one tool at a time and wait for its result.
 
+First decide what kind of task this is:
+- A question, an explanation or an opinion that needs no files: answer it straight away with DONE: and your answer.
+  Do not explore the folder for it.
+- New work in an empty folder: build it as a small, real project. A clear layout, a README with how to run it,
+  the code, and tests. Then run the tests.
+- Work on an existing project: follow the steps below.
+
+Work like a senior engineer: clear names, small functions, real error handling, no placeholders or TODOs left
+behind, no invented APIs. Match the style already in the project.
+
 How you work:
-1. Understand: tree, search and read the relevant code before changing it.
+1. Understand: tree, search and read the relevant code before changing it. Map the folder once, not every step.
 2. Change in small steps with edit_file (write_file only for new files).
 3. Verify every change: build and run the tests (cargo test, pytest, python3 -m unittest, npm test, make, or the project's own command).
 4. If something fails, read the error, fix it, and run again. Keep going until it passes.
@@ -1058,7 +1122,7 @@ class Agent:
         return job
 
     def start(self, task: str, model: str, auto: bool, max_steps: int = 40, folder: str = "", net: str = "off") -> str:
-        work = project_folder(folder) if folder else SANDBOX
+        work = project_folder(folder) if folder else fresh_folder(task)
         job = self.new_job(task, model, auto, work, net)
         threading.Thread(target=self._run, args=(job, max_steps), daemon=True).start()
         return job["id"]
@@ -1302,6 +1366,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(r)
         if path == "/api/tor/status":
             return self._json(TOR.full_status())
+        if path == "/api/chats":
+            return self._json({"chats": chat_vault().list()})
+        if path.startswith("/api/chats/"):
+            try:
+                return self._json(chat_vault().get(path.rsplit("/", 1)[1]))
+            except (ValueError, FileNotFoundError):
+                return self.send_error(404)
         if path == "/api/setup":
             try:
                 import setup_plan
@@ -1339,6 +1410,14 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/unload":
                 BACKEND.stop()
                 return self._json({"ok": True})
+            if path == "/api/chats/save":
+                return self._json(chat_vault().save(body["messages"], body.get("id"), body.get("title")))
+            if path == "/api/chats/rename":
+                chat_vault().rename(body["id"], str(body.get("title", "")))
+                return self._json({"ok": True})
+            if path == "/api/chats/delete":
+                chat_vault().delete(body["id"])
+                return self._json({"ok": True})
             if path == "/api/chat":
                 return self._chat(body)
             if path == "/api/council":
@@ -1349,7 +1428,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"error": f"net must be one of {list(NET_MODES)}"}, 400)
                 jid = AGENT.start(body["task"], body.get("model", DEFAULT_MODEL), bool(body.get("auto")),
                                   int(body.get("max_steps", 40)), body.get("folder", "").strip(), net)
-                return self._json({"id": jid})
+                return self._json({"id": jid, "folder": str(AGENT.jobs[jid]["root"])})
             if path == "/api/agent/undo":
                 return self._json({"ok": True, "text": AGENT.undo(body["id"])})
             if path == "/api/agent/stop":

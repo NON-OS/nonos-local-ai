@@ -132,3 +132,16 @@ class ToolParsing(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FreshFolderTest(unittest.TestCase):
+    def test_each_task_gets_its_own_new_folder(self):
+        a = nl.fresh_folder("Write a CLI that converts CSV to JSON!")
+        b = nl.fresh_folder("Write a CLI that converts CSV to JSON!")
+        try:
+            self.assertNotEqual(a, b)
+            self.assertEqual(a.parent, nl.SANDBOX)
+            self.assertIn("write-a-cli-that-converts", a.name)
+            self.assertEqual(list(a.iterdir()), [])
+        finally:
+            a.rmdir(); b.rmdir()
