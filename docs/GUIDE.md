@@ -62,7 +62,7 @@ What it picks, all uncensored GGUF files from Hugging Face:
 
 RAM figures include a 32k context. Every Qwen4 build comes in two files: the model, and an 11.5 to 21.8 GB lookup table that stays on the SSD and is read a row at a time, so it counts toward disk but not RAM.
 
-Speeds were measured on a 24 GB MacBook Air M5 for Qwen4 IQ2_XS (47 tok/s) and DeepSeek 9B Q6_K (17 tok/s). The rest are estimates: scaled by the bytes each token reads, then by your chip's memory bandwidth. A Max or Ultra chip runs the same file two to five times faster than a base chip.
+Speeds were measured on a 24 GB Apple M5 for Qwen4 IQ2_XS (47 tok/s), DeepSeek 9B Q6_K (17 tok/s) and Qwen3.8 Flash-Next 180B on the NØNOS engine (18 tok/s). The rest are estimates: scaled by the bytes each token reads, then by your chip's memory bandwidth. A Max or Ultra chip runs the same file two to five times faster than a base chip.
 
 Not in the plan, for later: DeepSeek V4 Flash with [ds4](https://github.com/antirez/ds4) at q2 needs 128 GB, q4 needs 256 GB, by its author's numbers.
 

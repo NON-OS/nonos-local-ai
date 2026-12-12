@@ -21,8 +21,8 @@ Everything listens on <code>127.0.0.1</code>. Web traffic goes out through Tor.
 
 Most "run AI locally" guides stop at a chat window. This one goes further:
 
-- **Uncensored models**, measured on a 24 GB MacBook Air M5: a 35B for real work, a 9B for quick answers, and a 180B that is bigger than the Mac's memory.
-- **The NØNOS engine**, a patch to llama.cpp that streams a model's experts from the SSD about 3x faster than stock, so a 68 GB model runs at 18 tok/s, and edits code at 25.8 tok/s, on a 24 GB laptop.
+- **Uncensored models**, measured on an Apple M5 with 24 GB: a 35B for real work, a 9B for quick answers, and a 180B that is nearly three times bigger than the Mac's memory.
+- **The NØNOS engine**, a patch to llama.cpp that reads a model's experts from the SSD 19 times faster than stock. A 68 GB model runs 5 times faster on a 24 GB Mac: 18 tok/s in chat, 25.8 on code edits, 33 reading the prompt. It works with any GGUF mixture-of-experts model, and the expert cache sizes itself to your RAM.
 - **Your models in any app.** Editors, scripts and chat apps can use them at `http://127.0.0.1:7777/v1`, the chat format most AI apps already speak.
 - **Battery aware.** Live watts and battery in the sidebar, energy per token in the bench, and the model frees its memory when idle on battery.
 - **A dashboard** in your browser in the NØNOS print style, with four themes: rosa, white, dark and black. Chat, live RAM and speed, model switching, Tor status.
@@ -52,19 +52,19 @@ cd formal && lake build && lake exe check
 
 ## The numbers
 
-Measured on a MacBook Air M5, 24 GB, macOS 26.6. Speed is generated tokens per second; a token is about three quarters of a word.
+Measured on an Apple M5 with 24 GB (MacBook Air), macOS 26.6, on the charger. Speed is generated tokens per second; a token is about three quarters of a word.
 
 | Model | Size in RAM | Speed | Uncensored | Good at |
 |---|---:|---:|:---:|---|
 | **Qwen4 35B-A3B Uncensored** (AtomicChat IQ2_XS + MTP) | 12.4 GB | **40 to 47 tok/s** | yes | the agent, code, reasoning |
 | **DeepSeek V4 Pro → Qwen3.5 9B** (heretic, Q6_K) | ~8 GB | **17 tok/s** | yes | fast answers, council drafts |
-| **Qwen3.8 Flash-Next 180B** (GSQ-RCO IQ2_XS, abliterated) on the NØNOS engine | 11 GB of 68 GB | **18.1 to 18.3 tok/s**, edits **25.8** | yes | hard questions, long answers |
+| **Qwen3.8 Flash-Next 180B** (GSQ-RCO IQ2_XS, abliterated) on the NØNOS engine | 11 GB of 68 GB | **18.1 to 18.3 tok/s**, edits **25.8**, prompt **33** | yes | hard questions, long answers, the agent |
 
 The 35B keeps its 11.5 GB lookup table on the SSD and reads only the rows it needs, so it fits in 24 GB. Qwen4's own multi-token prediction heads draft two tokens ahead, which took it from 37.9 to 47.1 tok/s in our runs.
 
 Agent code edits are faster than chat: most of an edited file repeats the file the agent just read, so n-gram drafting copies those tokens instead of generating them. The 35B writes edits at **192 tok/s** (55 without it), with the same output. `scripts/bench.py` reproduces every number here and records the energy each token costs; `bench/results.jsonl` has our runs.
 
-### The NØNOS engine: a 180B model on a 24 GB laptop
+### The NØNOS engine: a 180B model on a 24 GB Mac
 
 Qwen3.8 Flash-Next has 125B parameters in a mixture of experts plus a 51B n-gram table, and uses 6B of them per token. At 2 bits it is 68 GB, nearly three times this Mac's memory. The n-gram table stays on the SSD. The experts go through a cache in GPU memory, and on a miss stock llama.cpp copies the expert out of the memory-mapped file one page fault at a time.
 
@@ -75,7 +75,7 @@ We measured that path on the M5's SSD: 16 KB page faults, one at a time, give 0.
 | stock llama.cpp 1.1.1 | 3.6 to 5.1 tok/s | 2.5 tok/s |
 | NØNOS engine | **18.1 to 18.3 tok/s**, code edits **25.8** | **33 tok/s** |
 
-Five things took it from 3.6 to 18 on prose and 25.8 on code edits, each measured on its own:
+Six things took it from 3.6 to 18 on prose, 25.8 on code edits and 33 on prompt reading, each measured on its own:
 
 1. **Parallel direct reads.** The fill reads missed experts at about 4.2 GB/s instead of 0.22, which took writing to 10.5 to 11.8 tok/s.
 2. **A bigger expert cache, without Metal residency sets.** Going from a 6 GB to a 9 to 10 GB cache lifts the hit rate from 87% to 93%. With the same 9 GB cache, turning residency sets off took writing from 10.7 to 11.0 tok/s to 12.9 to 13.4. At 12 GB it drops back to 12 tok/s and at 14 GB the Mac swaps, so on 24 GB the cache is 10 GB; other Macs get theirs from their own RAM.
@@ -92,6 +92,14 @@ What did not help, so it is not in the patch:
 
 `engine/build.sh` builds it (about five minutes, needs `brew install cmake ninja`). The expert cache is sized from your RAM, so bigger Macs keep more experts in memory and miss less.
 
+**Your own models.** Nothing in the engine is specific to Qwen3.8: it serves any GGUF mixture-of-experts model whose experts do not fit in memory. Run it directly:
+
+```bash
+~/local-ai/engine/bin/llama-server -m your-moe-model.gguf --cpu-moe --moe-cache-mib 10240 -ub 8 -c 8192
+```
+
+`--cpu-moe` leaves the experts on the SSD, `--moe-cache-mib` sets the expert cache in GPU memory (about three quarters of your RAM minus 8 GB is a good start), and `-ub 8` turns on the small prompt chunks. To list it in the dashboard, copy the `qwen38fn` entry in `server/models.json` and change the path and file; `moe_cache` then sizes the cache from each Mac's RAM by itself.
+
 For scale: you read at about 5 words a second. Cloud models stream at 40 to 80. Groq and Cerebras chips do 500 and up.
 
 ## How it fits together
@@ -102,6 +110,8 @@ flowchart LR
     D -->|one model at a time| M{Model backend<br/>127.0.0.1:8801}
     M --> Q[llama-server + MTP<br/>Qwen4 35B Uncensored]
     M --> L[llama-server<br/>DeepSeek 9B]
+    M --> F[NØNOS engine + MTP<br/>Qwen3.8 180B]
+    F -.->|experts on miss| S[(SSD<br/>68 GB)]
     D -->|tools| A[Agent sandbox<br/>~/local-ai/workspace]
     A -.->|sandbox-exec<br/>kernel jail| K[(macOS kernel)]
     D -->|web_fetch, Tor check| T[Tor<br/>127.0.0.1:9050] --> I((Internet))
@@ -123,17 +133,17 @@ nonos-local               # opens http://127.0.0.1:7777
 
 `install.sh` installs Python 3.12, llama.cpp and Tor from Homebrew, and the LookAtMyQuant runtime pinned to a commit we read line by line. It then runs the safety tests and stops if any fail.
 
-`scripts/setup.sh --dry-run` shows the plan without downloading. `--tor` downloads through Tor. Speeds marked `~` are estimates scaled from memory bandwidth; only our two models are measured. If you run one, [open an issue](https://github.com/NON-OS/nonos-local-ai/issues) with your chip, model and tok/s and we will put your number in.
+`scripts/setup.sh --dry-run` shows the plan without downloading. `--tor` downloads through Tor. Speeds marked `~` are estimates scaled from memory bandwidth; only our three models are measured. If you run one, [open an issue](https://github.com/NON-OS/nonos-local-ai/issues) with your chip, model and tok/s and we will put your number in.
 
 ## Using it
 
-**Chat.** Pick a model on the left, type, Enter. The reasoning of thinking models folds away under REASONING. History stays in your browser.
+**Chat.** Pick a model on the left, type, Enter. The reasoning of thinking models folds away under REASONING. History is saved encrypted on your Mac, with the key in your keychain.
 
 **Council.** The drafter writes, the dashboard unloads it, loads the judge, and the judge writes the final answer from the request and the draft. Slow because of the swap, and better than either model alone on questions with a right answer.
 
 **Agent.** Give it a task and a project folder. It maps the project, reads, edits with exact replacements, runs the tests and fixes what fails, until it reports DONE. Each step shows live: what it is doing, the diff, the command output. **no asking** lets it work alone; the moment it reads anything from the web, or text that looks like an instruction, it asks you again for every command and edit. **undo** puts the folder back as it was. KILL ends it mid-step.
 
-Real run, Qwen4 35B uncensored, task "the tests fail, find and fix the bugs": six bugs fixed, 9 steps, 37 seconds, every test passing.
+Real runs, task "the tests fail, find and fix the bugs": Qwen4 35B fixed six bugs in 9 steps and 37 seconds. Qwen3.8 180B found the three bugs in a token-bucket rate limiter in 2 minutes without touching the tests. Every test passing in both.
 
 ```mermaid
 sequenceDiagram
@@ -142,7 +152,7 @@ sequenceDiagram
     participant Model
     participant Sandbox
     You->>Agent: task
-    loop until done or 30 steps
+    loop until done or 40 steps
         Agent->>Model: history + tool results
         Model-->>Agent: tool call or final report
         Agent->>You: approve? (unless auto)
@@ -166,7 +176,7 @@ The agent can run shell commands and read untrusted text, so it is fenced in lay
 6. **Exfiltration guard.** Web fetches to private addresses, or carrying long encoded strings or text the agent read from your files, are refused.
 7. **Proofs.** [formal/](formal/) proves the path, approval and network rules in Lean 4 and checks them against the Python on thousands of cases. The proofs cover a model of the policy; [formal/README.md](formal/README.md) says exactly what is trusted.
 
-The dashboard refuses any request whose Host or Origin is not `127.0.0.1` or `localhost`, so a web page you visit cannot drive it. `nonos-local test` runs the 97 tests, including an attack suite built on a poisoned repository.
+The dashboard refuses any request whose Host or Origin is not `127.0.0.1` or `localhost`, so a web page you visit cannot drive it. `nonos-local test` runs the 150 tests, including an attack suite built on a poisoned repository.
 
 Model files: only `.safetensors`, `.gguf` and raw tables that are memory-mapped, never pickles. `get-models.sh` deletes anything that could carry code.
 
@@ -182,9 +192,9 @@ The Tor panel shows the exit, and **leak test** proves in one click that the exi
 
 ## Honest limits
 
-- **It is not Opus.** These are 9 to 35 billion parameter models. They are good company for everyday code, writing, research and private questions. On hard systems work (kernels, unsafe Rust, concurrency) they make mistakes a frontier model would not. Check their work.
+- **It is not Opus.** These are 9 to 180 billion parameter models, the largest at 2 bits. They are good company for everyday code, writing, research and private questions. On hard systems work (kernels, unsafe Rust, concurrency) they make mistakes a frontier model would not. Check their work.
 - **Speed is memory bound.** The M5's memory bandwidth sets the ceiling, not the software. More GB/s, more tokens.
-- **Bigger than RAM has a cost.** The 180B writes at 13 to 18 tok/s, a third of the 35B, because some of the experts it needs still come from the SSD on each token. Good for hard questions, slow for the agent. The 35B stays the default.
+- **Bigger than RAM has a cost.** The 180B writes at 13 to 18 tok/s in chat with sampling, under half the 35B, because some of the experts it needs still come from the SSD on each token. It runs hot on long tasks, and the agent rests between steps when macOS reports heat. The 35B stays the default.
 - **The engine is a patch, not upstream.** It is written for llama.cpp 1.1.1 and Apple Silicon. Other systems fall back to the stock path.
 
 ## Docs

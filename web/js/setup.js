@@ -46,7 +46,7 @@ export async function loadSetup() {
       <p class="dim" style="font-size:14px">Add <b>--tor</b> to download through Tor. Hugging Face sometimes refuses Tor exits.</p>
     </div>
     <div class="box wide"><span class="legend">[ SPEEDS WITH ~ ARE ESTIMATES ]</span>
-      <p>Only our two models are measured, on a MacBook Air M5. The rest are scaled from each chip's memory bandwidth. Ran one on your Mac? Tell us the chip, the model and the tok/s the sidebar shows, and we will replace the estimate with your number.</p>
+      <p>Only our three models are measured, on a 24 GB Apple M5. The rest are scaled from each chip's memory bandwidth. Ran one on your Mac? Tell us the chip, the model and the tok/s the sidebar shows, and we will replace the estimate with your number.</p>
       <code class="cmd">github.com/NON-OS/nonos-local-ai/issues</code>
     </div>
     <div class="box wide"><span class="legend">[ CONNECT YOUR APPS ]</span><span class="badge">YOUR MODELS, ANY APP</span>

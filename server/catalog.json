@@ -457,7 +457,7 @@
         "-ub",
         "8"
       ],
-      "note": "Qwen3.8-Flash-Next: a 125B mixture of experts plus a 51B n-gram table, 6B used per token, 2-bit GSQ-RCO with the refusal direction removed. 68 GB on disk. Runs on the NØNOS engine (engine/build.sh), which streams the experts from the SSD into a cache sized to your RAM and computes the cached experts while the missing ones are read: 18 tok/s on a 24 GB MacBook Air M5, with its own MTP head drafting three to four tokens ahead. It reads prompts in chunks of 8 tokens, which only touches the experts those tokens use: 33 tok/s prompt reading, about 2x the default.",
+      "note": "Qwen3.8-Flash-Next: a 125B mixture of experts plus a 51B n-gram table, 6B used per token, 2-bit GSQ-RCO with the refusal direction removed. 68 GB on disk. Runs on the NØNOS engine (engine/build.sh), which streams the experts from the SSD into a cache sized to your RAM and computes the cached experts while the missing ones are read: 18 tok/s on a 24 GB Apple M5, with its own MTP head drafting three to four tokens ahead. It reads prompts in chunks of 8 tokens, which only touches the experts those tokens use: 33 tok/s prompt reading, about 2x the default.",
       "draft": {
         "chat": 3,
         "agent": 4
