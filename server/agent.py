@@ -3,58 +3,22 @@ step can be undone, and a signed receipt at the end."""
 
 from __future__ import annotations
 
-import hashlib
 import json
-import subprocess
 import threading
-import os
 import time
 import uuid
 from pathlib import Path
 
 import power
 from backend import BACKEND
-from config import HOME, SANDBOX, log, receipt
+from checkpoints import Checkpoints
+from context import fit, model_ctx, result_cap
+from config import MODELS, SANDBOX, log, receipt
 from prompts import AGENT_SYSTEM, LAST_STEPS, NUDGE, OUT_OF_STEPS, TOOLS, calls_in_text
 from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
 from sandbox import _LOCAL, NET_MODES, fresh_folder, project_folder, seatbelt_profile
 from signing import SIGNER, model_record, sign_receipt
-from tools import SKIP_DIRS, run_tool
-
-
-class Checkpoints:
-    """A private git history of the work folder, kept outside it (the user's own .git is never touched).
-    One snapshot before every change, so any step can be undone."""
-
-    def __init__(self, folder: Path) -> None:
-        self.folder = folder
-        self.git_dir = HOME / "checkpoints" / (hashlib.sha256(str(folder).encode()).hexdigest()[:16] + ".git")
-        if not self.git_dir.exists():
-            self.git_dir.parent.mkdir(parents=True, exist_ok=True)
-            os.chmod(self.git_dir.parent, 0o700)   # copies of the user's files: this user only
-            self.git("init", "-q")
-            (self.git_dir / "info").mkdir(exist_ok=True)
-            (self.git_dir / "info" / "exclude").write_text("\n".join(["/.git/", *[f"{d}/" for d in SKIP_DIRS]]) + "\n")
-
-    def git(self, *a: str) -> str:
-        p = subprocess.run(["git", f"--git-dir={self.git_dir}", f"--work-tree={self.folder}", "-c", "user.name=nonos-local",
-                            "-c", "user.email=agent@localhost", "-c", "commit.gpgsign=false", *a],
-                           capture_output=True, text=True, timeout=120)
-        if p.returncode != 0 and a[0] not in ("diff",):
-            raise RuntimeError(p.stderr.strip()[:300])
-        return p.stdout
-
-    def snap(self, label: str) -> str:
-        self.git("add", "-A")
-        self.git("commit", "-q", "--allow-empty", "-m", label)
-        return self.git("rev-parse", "HEAD").strip()
-
-    def restore(self, commit: str) -> None:
-        self.snap("before undo")
-        self.git("reset", "-q", "--hard", commit)
-
-    def diff(self, a: str, b: str = "HEAD") -> str:
-        return self.git("diff", "--stat", a, b)
+from tools import run_tool
 
 
 class Agent:
@@ -111,8 +75,8 @@ class Agent:
         SANDBOX.mkdir(parents=True, exist_ok=True)
         _LOCAL.root, _LOCAL.net, _LOCAL.jid, _LOCAL.seen = job["root"], job["net"], job["id"], ""
         cps = Checkpoints(job["root"])
-        start_commit = cps.snap("agent start: " + job["task"][:60])
-        job["start_commit"] = start_commit
+        job["start_commit"] = start_commit = cps.snap("agent start: " + job["task"][:60])
+        ctx = model_ctx(MODELS.get(job["model"], {}))
         msgs = [{"role": "system", "content": AGENT_SYSTEM.format(sandbox=job["root"])},
                 {"role": "user", "content": job["task"]}]
         nudges = 0
@@ -126,6 +90,7 @@ class Agent:
                     if job["stop"].wait(rest):
                         continue
                 self.emit(job, "step", n=step)
+                fit(msgs, ctx)
                 if step == max_steps - 2:
                     msgs.append({"role": "user", "content": LAST_STEPS})
                 reply, native = "", []
@@ -208,7 +173,7 @@ class Agent:
                 label = {"read_file": "path", "write_file": "path", "edit_file": "path", "tree": "path", "list_dir": "path",
                          "search": "pattern", "run": "command", "web_fetch": "url"}.get(name, "")
                 lab = f"{label}={str(args.get(label, ''))[:160]}" if label and args.get(label) is not None else ""
-                msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": fence(name, lab, result[:20000])})
+                msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": fence(name, lab, result[:result_cap(ctx)])})
             else:
                 # out of steps: one last turn without tools, so the user gets a report and not just a stop
                 msgs.append({"role": "user", "content": OUT_OF_STEPS})

@@ -36,6 +36,8 @@ import backend       # the one model process
 import signing       # receipts and model fingerprints
 import chats         # the encrypted chat history
 import prompts       # system prompts and tool schemas
+import context       # fitting a long agent job into the context
+import checkpoints   # undo: a private git history of each work folder
 import agent         # the agent loop
 import v1            # the OpenAI-compatible /v1 door
 import chat_routes   # /api/chat and /api/council
@@ -46,7 +48,7 @@ from http_api import Handler
 from signing import FINGERPRINTS, SIGNER, model_dir
 
 PARTS = (config, safety, tor, sandbox, tools, leaktest, backend, signing, chats,
-         prompts, agent, v1, chat_routes, http_api)
+         prompts, context, checkpoints, agent, v1, chat_routes, http_api)
 
 # Everything the parts define stays reachable as nonos_local.<name>, as it was
 # when this was one file. The shared objects (BACKEND, AGENT, TOR, ...) are the
