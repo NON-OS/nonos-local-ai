@@ -22,7 +22,7 @@ Everything listens on <code>127.0.0.1</code>. Web traffic goes out through Tor.
 Most "run AI locally" guides stop at a chat window. This one goes further:
 
 - **Uncensored models**, measured on a 24 GB MacBook Air M5: a 35B for real work, a 9B for quick answers, and a 180B that is bigger than the Mac's memory.
-- **The NØNOS engine**, a patch to llama.cpp that streams a model's experts from the SSD about 3x faster than stock, so a 68 GB model runs at 11 tok/s on a 24 GB laptop.
+- **The NØNOS engine**, a patch to llama.cpp that streams a model's experts from the SSD about 3x faster than stock, so a 68 GB model runs at 16 tok/s on a 24 GB laptop.
 - **Your models in any app.** Editors, scripts and chat apps can use them at `http://127.0.0.1:7777/v1`, the chat format most AI apps already speak.
 - **Battery aware.** Live watts and battery in the sidebar, energy per token in the bench, and the model frees its memory when idle on battery.
 - **A dashboard** in your browser in the NØNOS print style, with four themes: rosa, white, dark and black. Chat, live RAM and speed, model switching, Tor status.
@@ -58,7 +58,7 @@ Measured on a MacBook Air M5, 24 GB, macOS 26.6. Speed is generated tokens per s
 |---|---:|---:|:---:|---|
 | **Qwen4 35B-A3B Uncensored** (AtomicChat IQ2_XS + MTP) | 12.4 GB | **40 to 47 tok/s** | yes | the agent, code, reasoning |
 | **DeepSeek V4 Pro → Qwen3.5 9B** (heretic, Q6_K) | ~8 GB | **17 tok/s** | yes | fast answers, council drafts |
-| **Qwen3.8 Flash-Next 180B** (GSQ-RCO IQ2_XS, abliterated) on the NØNOS engine | 12 GB of 68 GB | **10.5 to 11.4 tok/s** | yes | hard questions, long answers |
+| **Qwen3.8 Flash-Next 180B** (GSQ-RCO IQ2_XS, abliterated) on the NØNOS engine | 11 GB of 68 GB | **16.1 to 16.4 tok/s** | yes | hard questions, long answers |
 
 The 35B keeps its 11.5 GB lookup table on the SSD and reads only the rows it needs, so it fits in 24 GB. Qwen4's own multi-token prediction heads draft two tokens ahead, which took it from 37.9 to 47.1 tok/s in our runs.
 
@@ -73,7 +73,15 @@ We measured that path on the M5's SSD: 16 KB page faults, one at a time, give 0.
 | Same model, same Mac, same answers | Writing | Reading the prompt |
 |---|---:|---:|
 | stock llama.cpp 1.1.1 | 3.6 to 5.1 tok/s | 2.5 tok/s |
-| NØNOS engine | **10.5 to 11.4 tok/s** | **15.6 to 20.3 tok/s** |
+| NØNOS engine | **16.1 to 16.4 tok/s** | **15.6 to 20.3 tok/s** |
+
+Three things took it from 3.6 to 16, each measured on its own:
+
+1. **Parallel direct reads.** The fill reads missed experts at about 4.2 GB/s instead of 0.22, which took writing to 10.5 to 11.8 tok/s.
+2. **A bigger expert cache, without Metal residency sets.** Going from a 6 GB to a 9 to 10 GB cache lifts the hit rate from 87% to 93%. With the same 9 GB cache, turning residency sets off took writing from 10.7 to 11.0 tok/s to 12.9 to 13.4. At 12 GB it drops back to 12 tok/s and at 14 GB the Mac swaps, so on 24 GB the cache is 10 GB; other Macs get theirs from their own RAM.
+3. **The model's own MTP head drafts two tokens ahead**, and the 180B checks both in one pass: 16.1 to 16.4 tok/s, four runs out of four on the charger, temperature 0. With the chat's normal sampling (temperature 0.6) fewer drafts land and it writes at 13 to 15 tok/s.
+
+We also tried predicting the next layer's experts and asking macOS to start reading them early, from co-occurrence counts and from running the next layer's router ahead. The guesses were right 5 to 28% of the time and the wasted reads slowed the real ones, so it ships switched off (`LLAMA_MOE_PREFETCH`, `LLAMA_MOE_PREGATE`).
 
 `engine/build.sh` builds it (about five minutes, needs `brew install cmake ninja`). The expert cache is sized from your RAM, so bigger Macs keep more experts in memory and miss less.
 
@@ -169,7 +177,7 @@ The Tor panel shows the exit, and **leak test** proves in one click that the exi
 
 - **It is not Opus.** These are 9 to 35 billion parameter models. They are good company for everyday code, writing, research and private questions. On hard systems work (kernels, unsafe Rust, concurrency) they make mistakes a frontier model would not. Check their work.
 - **Speed is memory bound.** The M5's memory bandwidth sets the ceiling, not the software. More GB/s, more tokens.
-- **Bigger than RAM has a cost.** The 180B runs at 11 tok/s, a quarter of the 35B, because about half the experts it needs come from the SSD on each token. Good for hard questions, slow for the agent. The 35B stays the default.
+- **Bigger than RAM has a cost.** The 180B writes at 13 to 16 tok/s, a third of the 35B, because some of the experts it needs still come from the SSD on each token. Good for hard questions, slow for the agent. The 35B stays the default.
 - **The engine is a patch, not upstream.** It is written for llama.cpp 1.1.1 and Apple Silicon. Other systems fall back to the stock path.
 
 ## Docs
