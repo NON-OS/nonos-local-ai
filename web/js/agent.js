@@ -1,0 +1,205 @@
+// The agent panel: start a task, watch each tool call, approve, stop or undo.
+import { api, clock } from "./api.js";
+import { $, state } from "./dom.js";
+import { esc, md } from "./markdown.js";
+import { enterSends } from "./tabs.js";
+
+export const ACT = {
+  tree: (a) => ["MAP", a.path && a.path !== "." ? a.path : "project"],
+  search: (a) => ["SEARCH", a.pattern],
+  read_file: (a) => ["READ", `${short(a.path)}${a.start ? `  lines ${a.start}-${a.end || ""}` : ""}`],
+  edit_file: (a) => ["EDIT", short(a.path)],
+  write_file: (a) => ["CREATE", `${short(a.path)}  ${(a.content || "").split("\n").length} lines`],
+  run: (a) => ["RUN", a.command],
+  web_fetch: (a) => ["FETCH", a.url],
+};
+export function short(p) {
+  const folder = $("#aFolder").value.trim().replace(/^~/, "");
+  let s = String(p || "").replace(/^.*\/local-ai\/workspace\//, "");
+  if (folder.length > 1) {
+    const i = s.indexOf(folder);
+    if (i >= 0) s = s.slice(i + folder.length).replace(/^\//, "");
+  }
+  return s || ".";
+}
+export function argsText(name, a) {
+  if (name === "run") return a.command;
+  if (name === "write_file") return `${a.path} (${(a.content || "").length} bytes)`;
+  if (name === "edit_file") return `${a.path}\n--- old\n${a.old || ""}\n+++ new\n${a.new || ""}`;
+  if (name === "read_file") return a.path;
+  if (name === "web_fetch") return a.url;
+  return JSON.stringify(a, null, 2);
+}
+export function summarize(name, text) {
+  const lines = text.split("\n");
+  if (text.startsWith("ERROR") || /^(refused|blocked)/i.test(text)) return ["bad", lines[0]];
+  if (name === "run") {
+    const m = /^exit (-?\d+)/.exec(text);
+    const code = m ? +m[1] : null;
+    return [code === 0 ? "ok" : code === null ? "" : "bad", `${m ? "exit " + m[1] + " · " : ""}${lines.length - 1} lines of output`];
+  }
+  if (name === "read_file") return ["", lines[0]];
+  if (name === "search") return ["", `${text === "(no matches)" ? 0 : lines.length} matches`];
+  if (name === "tree") return ["", `${lines.length} entries`];
+  return ["ok", lines[0].slice(0, 140)];
+}
+export const nearBottom = (el) => el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+export function addCard(cls, html) {
+  const log = $("#agentLog"), stick = nearBottom(log);
+  const d = document.createElement("div");
+  d.className = "card " + cls;
+  d.innerHTML = html;
+  log.appendChild(d);
+  if (stick) log.scrollTop = log.scrollHeight;
+  return d;
+}
+
+$("#aFolder").value = localStorage.getItem("nl.folder") || "";
+$("#agentLog").innerHTML = `<div class="idle-card"><h2>It works<br>while you watch.</h2>
+  <p class="dim">Point it at a folder and say what you want done.</p>
+  <ul><li>Locked to that folder by the macOS kernel</li><li>No internet for its commands unless you pick Tor</li>
+  <li>Anything it reads from the web makes it ask you again</li><li>One click undoes every change</li></ul></div>`;
+$("#aNet").value = localStorage.getItem("nl.net") || "off";
+
+$("#agentForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const task = $("#agentIn").value.trim();
+  if (!task || state.job) return;
+  const folder = $("#aFolder").value.trim();
+  const net = $("#aNet").value;
+  localStorage.setItem("nl.folder", folder);
+  localStorage.setItem("nl.net", net);
+
+  $("#agentLog").innerHTML = "";
+  $("#taint").hidden = true;
+  const taskCard = addCard("task", `<div class="lbl">TASK // <span class="where">${esc(folder || "new folder")}</span>${net === "tor" ? " // INTERNET VIA TOR" : ""}</div><div>${esc(task)}</div>`);
+  const r = await api("/api/agent/start", { task, model: $("#aModel").value, auto: $("#aAuto").checked, folder, net });
+  if (r.error) return void addCard("error", esc(r.error));
+  if (r.folder) $(".where", taskCard).textContent = r.folder.replace(/^\/Users\/[^/]+/, "~");
+
+  const id = r.id, t0 = performance.now();
+  state.job = state.lastJob = id;
+  $("#agentKill").hidden = false;
+  $("#agentUndo").hidden = true;
+  let card = null, thought = null, step = 0, action = "starting", tStep = t0, lastName = "", edits = 0, runs = 0;
+  const bar = $("#agentBar");
+  bar.hidden = false;
+  const paint = (live = true) => {
+    bar.innerHTML = `${live ? '<span class="pulse"></span>' : ""}<b>STEP ${step || "-"}</b><span class="act">${esc(action)}</span>
+      <span>${edits} edits · ${runs} runs</span><span>${clock((performance.now() - t0) / 1000)}</span>`;
+  };
+  const ticker = setInterval(paint, 500);
+  paint();
+
+  const es = new EventSource("/api/agent/events/" + id);
+  es.onmessage = (m) => {
+    const x = JSON.parse(m.data);
+    const log = $("#agentLog");
+    switch (x.kind) {
+      case "step":
+        step = x.n;
+        tStep = performance.now();
+        action = "thinking";
+        card = addCard("step", `<div class="hd"><span class="n">${x.n}</span><span class="what">thinking…</span><span class="time"></span></div>`);
+        thought = null;
+        break;
+      case "token":
+        if (x.part === "tool") { action = "writing the next action"; break; }
+        if (!card) break;
+        if (!thought) {
+          thought = document.createElement("div");
+          thought.className = x.part === "think" ? "thought dim" : "thought";
+          card.appendChild(thought);
+        }
+        thought.textContent += x.text;
+        if (nearBottom(log)) log.scrollTop = log.scrollHeight;
+        break;
+      case "tool": {
+        if (!card) break;
+        const [verb, what] = (ACT[x.name] || ((a) => [x.name.toUpperCase(), JSON.stringify(a)]))(x.args);
+        lastName = x.name;
+        action = `${verb.toLowerCase()} ${what}`.slice(0, 120);
+        if (x.name === "edit_file" || x.name === "write_file") edits++;
+        if (x.name === "run") runs++;
+        $(".what", card).innerHTML = `<span class="verb v-${x.name}">${verb}</span> <code>${esc(what)}</code>`;
+        if (x.name === "edit_file") {
+          const d = document.createElement("pre");
+          d.className = "diff";
+          d.innerHTML = [
+            ...(x.args.old || "").split("\n").map((l) => `<span class="del">- ${esc(l)}</span>`),
+            ...(x.args.new || "").split("\n").map((l) => `<span class="add">+ ${esc(l)}</span>`),
+          ].join("\n");
+          card.appendChild(d);
+        }
+        break;
+      }
+      case "taint":
+        $("#taint").hidden = false;
+        $("#taintWhy").textContent = (x.reason ? `Step ${x.step} read something that looks like an instruction: "${x.reason}".` : "The agent read content from outside your folder.") + " Commands and edits need your click again for the rest of this task.";
+        break;
+      case "approve": {
+        action = "waiting for you";
+        const why = x.why === "tainted" ? `<div class="why">asking because this task read outside content: ${esc(x.taint || "web page")}</div>` : "";
+        const d = addCard("approve", `<b>ALLOW ${esc(x.name.toUpperCase())}?</b>${why}<pre>${esc(argsText(x.name, x.args)).slice(0, 2000)}</pre>
+          <div class="row"><button class="yes">ALLOW</button><button class="ghost no">refuse</button></div>`);
+        const answer = (ok) => {
+          api("/api/agent/approve", { id, approval: x.id, ok });
+          $(".row", d).textContent = ok ? "allowed" : "refused";
+        };
+        $(".yes", d).onclick = () => answer(true);
+        $(".no", d).onclick = () => answer(false);
+        $(".yes", d).focus();
+        break;
+      }
+      case "result": {
+        if (!card) break;
+        const [cls, sum] = summarize(lastName, x.text);
+        const det = document.createElement("details");
+        det.className = "res " + cls;
+        det.innerHTML = `<summary>${esc(sum)}</summary><pre>${esc(x.text)}</pre>`;
+        det.open = cls === "bad";
+        card.appendChild(det);
+        card.classList.add(cls || "done");
+        $(".time", card).textContent = ((performance.now() - tStep) / 1000).toFixed(1) + "s";
+        action = "thinking";
+        if (nearBottom(log)) log.scrollTop = log.scrollHeight;
+        break;
+      }
+      case "final":
+        if (card && thought && !$("details", card)) card.remove();
+        addCard("final", `<div class="lbl">DONE // ${clock((performance.now() - t0) / 1000)} // ${step} STEPS</div>${md(x.text)}`);
+        break;
+      case "redacted":
+        addCard("changes", `<div class="lbl">SECRETS HIDDEN</div>${x.count} secret${x.count === 1 ? "" : "s"} in ${esc(x.name)} output masked before the model saw them`);
+        break;
+      case "changes":
+        addCard("changes", `<div class="lbl">FILES CHANGED</div><pre>${esc(x.text)}</pre>`);
+        break;
+      case "undo":
+        addCard("changes", `undone: back to before step ${esc(x.step)}`);
+        break;
+      case "error":
+        addCard("error", esc(x.text));
+        break;
+      case "stopped":
+        addCard("error", "stopped by you");
+        break;
+      case "done":
+        es.close();
+        clearInterval(ticker);
+        state.job = null;
+        $("#agentKill").hidden = true;
+        $("#agentUndo").hidden = false;
+        action = "finished";
+        paint(false);
+        break;
+    }
+  };
+};
+$("#agentKill").onclick = () => state.job && api("/api/agent/stop", { id: state.job });
+$("#agentUndo").onclick = async () => {
+  if (!state.lastJob) return;
+  const r = await api("/api/agent/undo", { id: state.lastJob });
+  addCard(r.error ? "error" : "changes", esc(r.error || r.text));
+};
+enterSends($("#agentIn"), $("#agentForm"));

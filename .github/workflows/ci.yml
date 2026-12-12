@@ -23,7 +23,7 @@ jobs:
         run: |
           python -m py_compile server/*.py
           pip install ruff && ruff check server tests bench scripts
-          node --check web/app.js
+          for f in web/js/*.js; do node --input-type=module --check < "$f"; done
       - name: Run the suite
         run: python -m unittest discover -s tests -v
 
