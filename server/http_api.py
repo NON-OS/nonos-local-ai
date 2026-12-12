@@ -120,6 +120,7 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
         body = f.read_bytes()
         self.send_response(200)
         self.send_header("content-type", types.get(f.suffix, "application/octet-stream") + "; charset=utf-8")
+        self.send_header("cache-control", "no-cache")  # an update shows on the next reload
         self.send_header("content-security-policy",
                          "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'")
         self.send_header("content-length", str(len(body)))
