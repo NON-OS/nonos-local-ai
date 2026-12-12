@@ -360,6 +360,10 @@ def fake_curl(responses, calls):
 class TorFetch(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix="nl-tor-"))
+        # each test sets the Tor mode it needs; the owner's saved "Tor only" switch must not leak in
+        only = mock.patch.object(sys.modules["tor"], "tor_only", return_value=False)
+        only.start()
+        self.addCleanup(only.stop)
 
     def tearDown(self):
         shutil.rmtree(self.root)
