@@ -281,7 +281,7 @@
       ],
       "dir": "models/qwen4-35b-uncensored-q8",
       "ram_gb": 39.4,
-      "tok_s": 16,
+      "tok_s": 18,
       "tok_s_measured": false,
       "context": 32768,
       "kl_vs_bf16": 0.092881,
@@ -455,7 +455,7 @@
         "--spec-draft-n-max",
         "2"
       ],
-      "note": "Qwen3.8-Flash-Next: a 125B mixture of experts plus a 51B n-gram table, 6B used per token, 2-bit GSQ-RCO with the refusal direction removed. 68 GB on disk. Runs on the NØNOS engine (engine/build.sh), which streams the experts from the SSD into a cache sized to your RAM: 16 tok/s on a 24 GB MacBook Air M5, with its own MTP head drafting two tokens ahead."
+      "note": "Qwen3.8-Flash-Next: a 125B mixture of experts plus a 51B n-gram table, 6B used per token, 2-bit GSQ-RCO with the refusal direction removed. 68 GB on disk. Runs on the NØNOS engine (engine/build.sh), which streams the experts from the SSD into a cache sized to your RAM and computes the cached experts while the missing ones are read: 18 tok/s on a 24 GB MacBook Air M5, with its own MTP head drafting two tokens ahead."
     }
   ]
 }

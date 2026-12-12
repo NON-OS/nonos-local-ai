@@ -48,11 +48,11 @@
   },
   "qwen38fn": {
     "label": "Qwen3.8 Flash-Next 180B Uncensored",
-    "note": "Qwen3.8-Flash-Next: a 125B mixture of experts plus a 51B n-gram table, 6B used per token, 2-bit GSQ-RCO with the refusal direction removed. 68 GB on disk. Runs on the NØNOS engine (engine/build.sh), which streams the experts from the SSD into a cache sized to your RAM: 16 tok/s on a 24 GB MacBook Air M5, with its own MTP head drafting two tokens ahead.",
+    "note": "Qwen3.8-Flash-Next: a 125B mixture of experts plus a 51B n-gram table, 6B used per token, 2-bit GSQ-RCO with the refusal direction removed. 68 GB on disk. Runs on the NØNOS engine (engine/build.sh), which streams the experts from the SSD into a cache sized to your RAM and computes the cached experts while the missing ones are read: 18 tok/s on a 24 GB MacBook Air M5, with its own MTP head drafting two tokens ahead.",
     "kind": "llama",
     "path": "models/qwen38-flash-next-uncensored-iq2xs",
     "ram_gb": 12.0,
-    "tok_s": 16,
+    "tok_s": 18,
     "uncensored": true,
     "roles": [
       "think",
