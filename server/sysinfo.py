@@ -37,3 +37,16 @@ def memory() -> dict:
     used = (pages("Pages active") + pages("Pages wired down")
             + pages("Pages occupied by compressor")) * page
     return {"total_gb": round(total / 2**30, 1), "used_gb": round(used / 2**30, 1)}
+
+
+_UNITS = {"B": 1 / 2**30, "KB": 1 / 2**20, "MB": 1 / 2**10, "GB": 1.0, "TB": 2**10}
+
+
+def footprint_gb(pid: int) -> float:
+    """What the process really holds, GPU buffers included (macOS footprint). ps rss misses Metal memory."""
+    try:
+        out = subprocess.run(["/usr/bin/footprint", str(pid)], capture_output=True, text=True, timeout=5).stdout
+    except Exception:
+        return 0.0
+    m = re.search(r"phys_footprint:\s*([\d.]+)\s*([KMGT]?B)", out)
+    return float(m.group(1)) * _UNITS[m.group(2)] if m else 0.0

@@ -1,8 +1,38 @@
+diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
+index e14fd2a86..9ea228e5b 100644
+--- a/src/llama-graph.cpp
++++ b/src/llama-graph.cpp
+@@ -2591,9 +2591,24 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+     // compute the expert input before the slot lookup, so that the scheduler prefetches it for the CPU part (the router can read a different tensor)
+     ggml_build_forward_expand(gf, cur);
+ 
++    // NØNOS pre-gating: run the next layer's router on this layer's expert input, in the same GPU pass.
++    // The residual stream changes little from one layer to the next, so its picks are a good guess of
++    // what the next layer will pick; the MoE cache starts reading those experts from the SSD early.
++    ggml_tensor * pred_experts = nullptr;
++    static const int pregate_k = [] { const char * v = getenv("LLAMA_MOE_PREGATE"); return v ? atoi(v) : 0; }();
++    if (moe_cache != nullptr && pregate_k > 0 && il + 1 < (int) model.layers.size()) {
++        ggml_tensor * next_gate = model.layers[il + 1].ffn_gate_inp;
++        if (next_gate != nullptr && next_gate->ne[0] == cur->ne[0] && next_gate->ne[1] == gate_inp->ne[1]) {
++            ggml_tensor * next_logits = ggml_mul_mat(ctx0, next_gate, cur); // [n_expert, n_tokens]
++            pred_experts = ggml_cont(ctx0, ggml_top_k(ctx0, next_logits, std::min<int>(pregate_k, (int) next_gate->ne[1])));
++            ggml_set_output(pred_experts);
++            ggml_build_forward_expand(gf, pred_experts);
++        }
++    }
++
+     // the experts of host-resident layers may be read from the MoE cache (see llama_moe_cache::build_lookup)
+     const llama_moe_cache_lookup cache = moe_cache == nullptr ? llama_moe_cache_lookup{} :
+-        moe_cache->build_lookup(*this, { il, up_exps, gate_exps, down_exps, gate_up_exps, weight_before_ffn }, selected_experts);
++        moe_cache->build_lookup(*this, { il, up_exps, gate_exps, down_exps, gate_up_exps, weight_before_ffn, pred_experts }, selected_experts);
+ 
+     cur = ggml_reshape_3d(ctx0, cur, n_embd, 1, n_tokens);
+ 
 diff --git a/src/llama-mmap.cpp b/src/llama-mmap.cpp
-index 02e4ede7c..1b4d39adb 100644
+index 02e4ede7c..10c5f9949 100644
 --- a/src/llama-mmap.cpp
 +++ b/src/llama-mmap.cpp
-@@ -9,6 +9,63 @@
+@@ -9,6 +9,89 @@
  #include <stdexcept>
  #include <cerrno>
  #include <algorithm>
@@ -14,7 +44,7 @@ index 02e4ede7c..1b4d39adb 100644
 +#endif
 +
 +namespace {
-+struct mapped_file { const uint8_t * addr; size_t size; int fd; };
++struct mapped_file { const uint8_t * addr; size_t size; int fd; int fd_cached; };
 +std::mutex             g_mapped_mutex;
 +std::vector<mapped_file> g_mapped;
 +
@@ -36,8 +66,9 @@ index 02e4ede7c..1b4d39adb 100644
 +void register_mapping(const void * addr, size_t size, int fd) {
 +    const int nfd = open_uncached(fd);
 +    if (nfd < 0) { return; }
++    const int cfd = dup(fd);
 +    std::lock_guard<std::mutex> lock(g_mapped_mutex);
-+    g_mapped.push_back({ (const uint8_t *) addr, size, nfd });
++    g_mapped.push_back({ (const uint8_t *) addr, size, nfd, cfd });
 +}
 +
 +void unregister_mapping(const void * addr) {
@@ -45,12 +76,37 @@ index 02e4ede7c..1b4d39adb 100644
 +    for (size_t i = 0; i < g_mapped.size(); ++i) {
 +        if (g_mapped[i].addr == addr) {
 +            close(g_mapped[i].fd);
++            if (g_mapped[i].fd_cached >= 0) { close(g_mapped[i].fd_cached); }
 +            g_mapped.erase(g_mapped.begin() + i);
 +            return;
 +        }
 +    }
 +}
 +} // namespace
++
++bool llama_mmap_read_ahead(const void * p, size_t n) {
++#if defined(__APPLE__)
++    const uint8_t * q = (const uint8_t *) p;
++    int fd = -1;
++    size_t off = 0;
++    {
++        std::lock_guard<std::mutex> lock(g_mapped_mutex);
++        for (const auto & m : g_mapped) {
++            if (q >= m.addr && q < m.addr + m.size) {
++                fd  = m.fd_cached;
++                off = (size_t) (q - m.addr);
++                break;
++            }
++        }
++    }
++    if (fd < 0) { return false; }
++    struct radvisory ra = { (off_t) off, (int) std::min<size_t>(n, INT32_MAX) };
++    return fcntl(fd, F_RDADVISE, &ra) != -1;
++#else
++    (void) p; (void) n;
++    return false;
++#endif
++}
 +
 +int llama_mmap_locate(const void * p, size_t * offset) {
 +    const uint8_t * q = (const uint8_t *) p;
@@ -66,7 +122,7 @@ index 02e4ede7c..1b4d39adb 100644
  
  #ifdef __has_include
      #if __has_include(<unistd.h>)
-@@ -722,6 +779,7 @@ struct llama_mmap::impl {
+@@ -722,6 +805,7 @@ struct llama_mmap::impl {
          if (addr == MAP_FAILED) {
              throw std::runtime_error(format("mmap failed: %s", strerror(errno)));
          }
@@ -74,7 +130,7 @@ index 02e4ede7c..1b4d39adb 100644
  
          // page-aligned madvise over [beg, end), clamped to the file
          auto advise = [&](size_t beg, size_t end, int advice, const char * name) {
-@@ -904,7 +962,7 @@ struct llama_mmap::impl {
+@@ -904,7 +988,7 @@ struct llama_mmap::impl {
  
  llama_mmap::llama_mmap(struct llama_file * file, size_t prefetch, bool numa,
          const ranges & lazy_ranges) : pimpl(std::make_unique<impl>(file, prefetch, numa, lazy_ranges)) {}
@@ -84,10 +140,10 @@ index 02e4ede7c..1b4d39adb 100644
  size_t llama_mmap::size() const { return pimpl->size; }
  void * llama_mmap::addr() const { return pimpl->addr; }
 diff --git a/src/llama-mmap.h b/src/llama-mmap.h
-index 39715bfc3..e61e17c0a 100644
+index 39715bfc3..eea5d77d2 100644
 --- a/src/llama-mmap.h
 +++ b/src/llama-mmap.h
-@@ -44,6 +44,10 @@ private:
+@@ -44,6 +44,14 @@ private:
      std::unique_ptr<impl> pimpl;
  };
  
@@ -95,11 +151,15 @@ index 39715bfc3..e61e17c0a 100644
 +// Returns a file descriptor opened with the page cache bypassed (owned by the registry), or -1.
 +int llama_mmap_locate(const void * p, size_t * offset);
 +
++// NØNOS expert prefetch: ask the OS to start reading [p, p + n) of a mapped weights file into
++// the page cache in the background. Returns false if p is not in a mapped file.
++bool llama_mmap_read_ahead(const void * p, size_t n);
++
  struct llama_mmap {
      // list of [first, last) byte ranges within a file
      using ranges = std::vector<std::pair<size_t, size_t>>;
 diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
-index db30860ca..6d34b8e0e 100644
+index db30860ca..09d53a26d 100644
 --- a/src/llama-moe-cache.cpp
 +++ b/src/llama-moe-cache.cpp
 @@ -6,6 +6,12 @@
@@ -187,11 +247,146 @@ index db30860ca..6d34b8e0e 100644
  struct moe_cache_lru {
      static constexpr int   n_class  = 8; // floor(log2(1/(1 - 2^(-1/crf_half_life)))) = 7, class of CRF_max for half-life of 128
      static constexpr float crf_half_life = 128.0f; // tokens
-@@ -862,11 +933,14 @@ struct llama_moe_cache::impl {
+@@ -862,11 +933,149 @@ struct llama_moe_cache::impl {
          return n;
      }
  
 +    mutable int64_t prof_calls = 0, prof_wait_us = 0, prof_read_us = 0, prof_total_us = 0;
++
++    // NØNOS expert prefetch. Which experts a token picks in one layer says a lot about what it picks
++    // in the next. While the GPU runs layer L, count how often expert a at L is followed by expert b
++    // at the next cached layer, and ask the OS to start reading the likely next experts that are not
++    // in the cache. A wrong guess costs some SSD bandwidth and nothing else: the fill still reads
++    // exactly the selected experts, now often from the page cache instead of the SSD.
++    std::vector<std::vector<uint16_t>> cooc;     // [layer] n_expert x n_expert counts, a at il -> b at next
++    std::vector<std::vector<int32_t>>  last_ids; // [layer] ids of the latest small ubatch
++    std::vector<int32_t> next_cached;            // [layer] the next cached layer, -1 if none
++    mutable std::vector<ggml_tensor *> pred_of;  // [layer] pre-gating output of the current graph, or nullptr
++    std::vector<int32_t> pred_buf;
++    std::vector<float>   pf_score;
++    int64_t pf_hints = 0, pf_used = 0, pf_missed = 0;
++    std::vector<std::vector<uint8_t>> pf_mark;   // [layer] experts hinted for this layer, not yet consumed
++
++    static int32_t prefetch_k() {
++        static const int32_t k = [] {
++            const char * v = getenv("LLAMA_MOE_PREFETCH");
++            return v ? (int32_t) atoi(v) : 0;   // off: measured no gain on an M5 Air, the hints compete with the real reads
++        }();
++        return k;
++    }
++
++    void prefetch_learn_and_hint(int32_t il, const std::vector<int32_t> & ids, int32_t n_used, int64_t n_tokens, int32_t n_expert) {
++        const int32_t K = prefetch_k();
++        if (K <= 0 || n_used <= 0) {
++            return;
++        }
++        const size_t nl = layers.size();
++        if (cooc.empty()) {
++            cooc.resize(nl);
++            last_ids.resize(nl);
++            pf_mark.assign(nl, std::vector<uint8_t>(n_expert, 0));
++            next_cached.assign(nl, -1);
++            for (int32_t a = (int32_t) nl - 1, nxt = -1; a >= 0; --a) {
++                next_cached[a] = nxt;
++                if (layers[a].ig >= 0) { nxt = a; }
++            }
++            pf_score.assign(n_expert, 0.0f);
++        }
++        // how good the hints for this layer were
++        auto & mark = pf_mark[il];
++        for (int32_t e : ids) {
++            if (e >= 0 && e < n_expert && mark[e]) { pf_used++; mark[e] = 0; }
++        }
++        for (int32_t e = 0; e < n_expert; ++e) {
++            if (mark[e]) { pf_missed++; mark[e] = 0; }
++        }
++        // learn: the previous cached layer's picks -> this layer's picks, token by token (only without pre-gating)
++        for (int32_t a = il - 1; a >= 0 && (il >= (int32_t) pred_of.size() || pred_of[il] == nullptr); --a) {
++            if (next_cached[a] != il) { continue; }
++            const auto & prev = last_ids[a];
++            if ((int64_t) prev.size() == n_tokens*n_used) {
++                auto & c = cooc[a];
++                if (c.empty()) { c.assign((size_t) n_expert*n_expert, 0); }
++                for (int64_t t = 0; t < n_tokens; ++t) {
++                    for (int32_t i = 0; i < n_used; ++i) {
++                        const int32_t x = prev[t*n_used + i];
++                        if (x < 0 || x >= n_expert) { continue; }
++                        uint16_t * row = c.data() + (size_t) x*n_expert;
++                        for (int32_t j = 0; j < n_used; ++j) {
++                            const int32_t y = ids[t*n_used + j];
++                            if (y >= 0 && y < n_expert && row[y] < 65535) { row[y]++; }
++                        }
++                    }
++                }
++            }
++            break;
++        }
++        last_ids[il] = ids;
++        const int32_t nx = next_cached[il];
++        if (nx < 0) {
++            return;
++        }
++        // pre-gating: the next layer's own router, run on this layer's input, says which experts to read
++        ggml_tensor * pred = il < (int32_t) pred_of.size() ? pred_of[il] : nullptr;
++        if (pred != nullptr && nx == il + 1 && pred->ne[1] == n_tokens) {
++            pred_buf.resize(ggml_nelements(pred));
++            ggml_backend_tensor_get(pred, pred_buf.data(), 0, ggml_nbytes(pred));
++            group & gp = groups[layers[nx].ig];
++            const int32_t * pslots = gp.lru.slot_map[nx];
++            auto * job = new std::vector<std::pair<const void *, size_t>>();
++            for (int32_t y : pred_buf) {
++                if (y < 0 || y >= n_expert || pf_mark[nx][y] || (pslots != nullptr && pslots[y] != gp.lru.empty)) {
++                    continue;
++                }
++                pf_mark[nx][y] = 1;
++                for (const ggml_tensor * w : layers[nx].experts) {
++                    const size_t es = w->nb[2];
++                    job->push_back({ (const uint8_t *) w->data + (size_t) y*es, es });
++                    pf_hints++;
++                }
++            }
++            // the hints are system calls that can block: send them from a background queue, off the GPU's path
++#if defined(__APPLE__)
++            static dispatch_queue_t q = dispatch_queue_create("nonos.moe.prefetch", DISPATCH_QUEUE_SERIAL);
++            dispatch_async_f(q, job, [](void * ctx) {
++                auto * j = (std::vector<std::pair<const void *, size_t>> *) ctx;
++                for (const auto & [p, n] : *j) { llama_mmap_read_ahead(p, n); }
++                delete j;
++            });
++#else
++            for (const auto & [p, n] : *job) { llama_mmap_read_ahead(p, n); }
++            delete job;
++#endif
++            return;
++        }
++        // otherwise: predict the next cached layer from what followed these experts before
++        if (cooc[il].empty()) {
++            return;
++        }
++        std::fill(pf_score.begin(), pf_score.end(), 0.0f);
++        const auto & c = cooc[il];
++        for (int32_t x : ids) {
++            if (x < 0 || x >= n_expert) { continue; }
++            const uint16_t * row = c.data() + (size_t) x*n_expert;
++            for (int32_t y = 0; y < n_expert; ++y) { pf_score[y] += row[y]; }
++        }
++        group & gn = groups[layers[nx].ig];
++        const int32_t * slots = gn.lru.slot_map[nx];
++        for (int32_t k = 0; k < K; ++k) {
++            int32_t best = -1;
++            float bs = 0.0f;
++            for (int32_t y = 0; y < n_expert; ++y) {
++                if (pf_score[y] > bs && (slots == nullptr || slots[y] == gn.lru.empty)) { bs = pf_score[y]; best = y; }
++            }
++            if (best < 0) { break; }
++            pf_score[best] = 0.0f;
++            pf_mark[nx][best] = 1;
++            for (const ggml_tensor * w : layers[nx].experts) {
++                const size_t es = w->nb[2];
++                if (llama_mmap_read_ahead((const uint8_t *) w->data + (size_t) best*es, es)) { pf_hints++; }
++            }
++        }
++    }
 +
      bool copy(ggml_backend_t backend, const ggml_tensor * src, ggml_tensor * dst, ggml_cgraph * graph) {
          const auto it = layer_of.find(src);
@@ -202,7 +397,7 @@ index db30860ca..6d34b8e0e 100644
          const int32_t il      = it->second.first;
          const bool    has_cpu = it->second.second;
          layer & l = layers[il];
-@@ -905,6 +979,7 @@ struct llama_moe_cache::impl {
+@@ -905,6 +1114,7 @@ struct llama_moe_cache::impl {
          ids.resize(ggml_nelements(sel));
          ggml_backend_tensor_get_async(backend, sel, ids.data(), 0, ggml_nbytes(sel));
          ggml_backend_synchronize(backend);
@@ -210,7 +405,7 @@ index db30860ca..6d34b8e0e 100644
  
          if (trace != nullptr) {
              write_trace(il, n_used);
-@@ -935,6 +1010,8 @@ struct llama_moe_cache::impl {
+@@ -935,6 +1145,8 @@ struct llama_moe_cache::impl {
  
          // upload the missing experts, consecutive experts going to consecutive slots are uploaded together
          size_t bytes = 0;
@@ -219,7 +414,7 @@ index db30860ca..6d34b8e0e 100644
          for (size_t ip = 0; ip < l.experts.size(); ++ip) {
              const ggml_tensor * w    = l.experts[ip];
              ggml_tensor       * bank = g.banks[ip];
-@@ -944,7 +1021,39 @@ struct llama_moe_cache::impl {
+@@ -944,7 +1156,39 @@ struct llama_moe_cache::impl {
                  while (i + n < fills.size() && fills[i + n].expert == fills[i].expert + (int32_t) n && fills[i + n].slot == fills[i].slot + (int32_t) n) {
                      n++;
                  }
@@ -260,7 +455,7 @@ index db30860ca..6d34b8e0e 100644
                  bytes += n*expert_size;
                  for (int k = 0; k < LLAMA_MOE_CACHE_SCALE_COUNT; ++k) {
                      if (ggml_tensor * scale_bank = g.scale_banks[ip][k]) {
-@@ -958,6 +1067,14 @@ struct llama_moe_cache::impl {
+@@ -958,6 +1202,14 @@ struct llama_moe_cache::impl {
              }
          }
  
@@ -275,19 +470,26 @@ index db30860ca..6d34b8e0e 100644
          stats & st = ids.size() <= (size_t) 8*n_expert_used ? stats_small : stats_large;
          st.hits   += n_hit;
          st.misses += fills.size() + cpu.size();
-@@ -966,6 +1083,8 @@ struct llama_moe_cache::impl {
+@@ -966,6 +1218,11 @@ struct llama_moe_cache::impl {
  
          // the next copy synchronizes the backend before it changes the slot map again
          ggml_backend_tensor_set_async(backend, dst, l.slot_map->data, 0, ggml_nbytes(l.slot_map));
++        if (ids.size() <= (size_t) 8*n_used) {
++            prefetch_learn_and_hint(il, ids, n_used, n_tokens, (int32_t) l.slot_map->ne[1]);
++        }
 +        prof_calls++;
 +        prof_total_us += ggml_time_us() - prof_t0;
  
          return true;
      }
-@@ -979,6 +1098,11 @@ struct llama_moe_cache::impl {
+@@ -979,6 +1236,15 @@ struct llama_moe_cache::impl {
              LLAMA_LOG_INFO("llama_moe_cache: %s: hits = %zu, misses = %zu (%zu on the CPU), hit rate = %.2f%%, uploaded = %.2f MiB\n",
                  name, st.hits, st.misses, st.cpu, 100.0*st.hits/n, st.bytes/1024.0/1024.0);
          };
++        if (pf_hints > 0) {
++            LLAMA_LOG_INFO("llama_moe_cache: prefetch: %lld hints, %lld guessed experts were picked, %lld were not (%.1f%% right)\n",
++                (long long) pf_hints, (long long) pf_used, (long long) pf_missed, 100.0*pf_used/std::max<int64_t>(1, pf_used + pf_missed));
++        }
 +        if (prof_calls > 0) {
 +            LLAMA_LOG_INFO("llama_moe_cache: %lld layer fills, waiting for the router %.1f ms, reading experts %.1f ms, whole fill %.1f ms (per fill %.0f / %.0f / %.0f us)\n",
 +                (long long) prof_calls, prof_wait_us/1e3, prof_read_us/1e3, prof_total_us/1e3,
@@ -296,3 +498,26 @@ index db30860ca..6d34b8e0e 100644
          log("ubatch <= 8", stats_small);
          log("ubatch  > 8", stats_large);
          if (stats_copy.hits > 0) {
+@@ -1009,6 +1275,10 @@ llama_moe_cache_lookup llama_moe_cache::build_lookup(const llm_graph_context & g
+ 
+     ggml_tensor * cpu_map  = cpu_part ? pimpl->get_cpu_map(il, selected_experts->ne[1]) : nullptr;
+     ggml_tensor * slot_map = pimpl->get_slot_map(il, selected_experts->ne[1], selected_experts->ne[0], cpu_map != nullptr);
++    if (pimpl->pred_of.size() != pimpl->layers.size()) {
++        pimpl->pred_of.assign(pimpl->layers.size(), nullptr);
++    }
++    pimpl->pred_of[il] = layer.pred_experts;
+     if (slot_map == nullptr) {
+         return {};
+     }
+diff --git a/src/llama-moe-cache.h b/src/llama-moe-cache.h
+index e2e9adad5..c16b99403 100644
+--- a/src/llama-moe-cache.h
++++ b/src/llama-moe-cache.h
+@@ -17,6 +17,7 @@ struct llama_moe_cache_layer {
+     ggml_tensor * down_exps;
+     ggml_tensor * gate_up_exps;
+     bool          weight_before_ffn; // the router weights scale the expert input
++    ggml_tensor * pred_experts = nullptr; // NØNOS pre-gating: [k, n_tokens] experts the next layer's router picks from this layer's input
+ };
+ 
+ // the lookup of the selected experts of a layer in the MoE cache, see llama_moe_cache::build_lookup

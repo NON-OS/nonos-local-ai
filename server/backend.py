@@ -16,7 +16,7 @@ import urllib.request
 from pathlib import Path
 
 from engine import engine_binary, moe_cache_mib  # noqa: F401  re-exported for tests
-from sysinfo import memory, other_model_servers  # noqa: F401  memory is re-exported
+from sysinfo import footprint_gb, memory, other_model_servers  # noqa: F401  memory is re-exported
 from config import BACKEND_PORT, HOME, HOST, MODELS, log, receipt
 
 
@@ -138,6 +138,9 @@ class Backend:
     def rss_gb(self) -> float:
         if not self.proc or self.proc.poll() is not None:
             return 0.0
+        gb = footprint_gb(self.proc.pid)
+        if gb:
+            return gb
         try:
             out = subprocess.run(["ps", "-o", "rss=", "-g", str(self.proc.pid)],
                                  capture_output=True, text=True, timeout=3).stdout
@@ -163,7 +166,7 @@ class Backend:
         body = json.dumps(req_body).encode()
         req = urllib.request.Request(f"http://{HOST}:{BACKEND_PORT}/v1/chat/completions",
                                      data=body, headers={"content-type": "application/json"})
-        t0, n = time.time(), 0
+        t0, n, measured = time.time(), 0, 0.0
         self.last_net = None
         calls: dict[int, dict] = {}
         with urllib.request.urlopen(req, timeout=1800) as r:
@@ -183,6 +186,9 @@ class Backend:
                     continue
                 if obj.get("error"):
                     self._failed(obj["error"])
+                if isinstance(obj.get("timings"), dict) and obj["timings"].get("predicted_per_second"):
+                    # llama-server's own count: writing speed, without the time spent reading the prompt
+                    measured = obj["timings"]["predicted_per_second"]
                 try:
                     delta = obj["choices"][0].get("delta", {})
                 except (KeyError, IndexError):
@@ -206,7 +212,9 @@ class Backend:
                     c["arguments"] += fn.get("arguments") or ""
                     yield "tool_delta", fn.get("arguments") or fn.get("name") or ""
         dt = time.time() - t0
-        if n and dt > 0:
+        if measured:
+            self.last_tok_s = measured
+        elif n and dt > 0:
             self.last_tok_s = n / dt
         if calls:
             yield "tool_calls", [calls[i] for i in sorted(calls)]
