@@ -22,7 +22,7 @@ Everything listens on <code>127.0.0.1</code>. Web traffic goes out through Tor.
 Most "run AI locally" guides stop at a chat window. This one goes further:
 
 - **Uncensored models**, measured on an Apple M5 with 24 GB: a 35B for real work, a 9B for quick answers, and a 180B that is nearly three times bigger than the Mac's memory.
-- **The NØNOS engine**, a patch to llama.cpp that reads a model's experts from the SSD 19 times faster than stock. On a 24 GB Mac the 68 GB 180B writes 16 to 19 tok/s on a cool Mac, holds 15 tok/s over a 1000-token answer, drops to 9 to 11 once the Mac is hot, and edits code at 19. On long answers that is 48% faster than current llama.cpp master, which has since added its own expert cache, and it is 5 times the llama.cpp 1.1.1 release. It works with any GGUF mixture-of-experts model, and the expert cache sizes itself to your RAM.
+- **The NØNOS engine**, a patch to llama.cpp that reads a model's experts from the SSD 19 times faster than stock. On a 24 GB Mac the 68 GB 180B writes 16 to 19 tok/s on a cool Mac, holds 15 tok/s over a 1000-token answer, drops to 9 to 11 once the Mac is hot, and edits code at 19. On long answers that is 48% faster than current llama.cpp master, which has since added its own expert cache. It works with any GGUF mixture-of-experts model, and the expert cache sizes itself to your RAM.
 - **Your models in any app.** Editors, scripts and chat apps can use them at `http://127.0.0.1:7777/v1`, the chat format most AI apps already speak.
 - **Battery aware.** Live watts and battery in the sidebar, energy per token in the bench, and the model frees its memory when idle on battery.
 - **A dashboard** in your browser in the NØNOS print style, with four themes: rosa, white, dark and black. Chat, live RAM and speed, model switching, Tor status.
@@ -70,7 +70,7 @@ Qwen3.8 Flash-Next has 125B parameters in a mixture of experts plus a 51B n-gram
 
 We measured that path on the M5's SSD: 16 KB page faults, one at a time, give 0.22 GB/s. Large reads with four or more in flight give 6.9 GB/s. The [engine patch](engine/moe-fast-read.patch) reads missed experts with parallel direct reads straight into the cache, which on Apple Silicon is memory the GPU reads in place. It also keeps the experts out of the page cache, so they no longer crowd the cache out of RAM.
 
-| Same model, same Mac, same flags | 300-word answer | 1000-token answer | Reading the prompt |
+| Same model, same Mac, same command line | 300-word answer | 1000-token answer | Reading the prompt |
 |---|---:|---:|---:|
 | llama.cpp 1.1.1 release | 3.6 to 5.1 tok/s | | 2.5 tok/s |
 | llama.cpp master, 13 December 2026 (its own expert cache) | 14.8 tok/s (13.2 to 16.0) | 10.2 tok/s (9.2 to 11.2) | 24 tok/s |
@@ -80,7 +80,7 @@ The master and NØNOS rows come from rounds run in turn on one Mac, each started
 
 ### In charts
 
-Every bar and point below comes from the raw logs in [bench/2026-12-13](bench/2026-12-13). Same Mac, same model, same flags.
+Every bar and point below comes from the raw logs in [bench/2026-12-13](bench/2026-12-13): one M5 MacBook Air with 24 GB, the same model and the same command line for both engines. llama.cpp master ignores the draft settings a request asks for, so it drafts the same for every request. The 1000-token numbers are the average of two runs each, run in turn (master, NØNOS, master, NØNOS) from a cool start.
 
 ```mermaid
 ---
@@ -94,9 +94,9 @@ config:
 ---
 xychart-beta
     title "300-word answer, tokens per second (higher is better)"
-    x-axis ["llama.cpp 1.1.1", "llama.cpp master, 13 Dec", "NØNOS engine"]
+    x-axis ["llama.cpp master, 13 Dec", "NØNOS engine"]
     y-axis "tok/s" 0 --> 20
-    bar [3.6, 14.8, 16.9]
+    bar [14.8, 16.9]
 ```
 
 ```mermaid
@@ -110,7 +110,7 @@ config:
       plotColorPalette: "#e0249a"
 ---
 xychart-beta
-    title "1000-token answer, tokens per second: +48%"
+    title "1000-token answer, tokens per second, two runs each: +48%"
     x-axis ["llama.cpp master, 13 Dec", "NØNOS engine"]
     y-axis "tok/s" 0 --> 16
     bar [10.2, 15.2]
@@ -183,7 +183,9 @@ sequenceDiagram
         E->>G: experts for 1024 tokens at once
     end
     Note over P,G: 80 s to the first word before, 30 s now
-``` A fanless MacBook Air heats within a minute of writing, so the 1000-token answers and anything after the first minute run slower. After ten minutes of nonstop writing it holds 8.6 to 10.9 tok/s at 13 to 16 W. At the start it draws about 22 W, 2 joules per token for the whole Mac.
+```
+
+A fanless MacBook Air heats within a minute of writing, so the 1000-token answers and anything after the first minute run slower. After ten minutes of nonstop writing it holds 8.6 to 10.9 tok/s at 13 to 16 W. At the start it draws about 22 W, 2 joules per token for the whole Mac.
 
 Six things took it from 3.6 to 16 to 18 on prose, 19 on code edits, and from 2.5 to 73 on prompt reading, each measured on its own:
 
@@ -194,12 +196,12 @@ Six things took it from 3.6 to 16 to 18 on prose, 19 on code edits, and from 2.5
 5. **Draft settings per request.** Upstream llama.cpp ignores the draft length a request asks for, so one server drafted the same for chat and for code. The patch turns per-request length and confidence cutoff back on. Chat drafts three tokens ahead. The agent drafts six with a 0.7 cutoff, because an edited file repeats the file it just read and 99% of its drafts land: code edits went from 14.4 to **19.2 tok/s**, with the same answers, in three rounds run in turn on one server on a hot Mac. A cutoff does not help prose: it dropped a quarter of the drafts without making the answer faster.
 6. **Big prompt chunks, read straight from the SSD.** A chunk of many tokens uses nearly every expert of a layer, so llama.cpp copies them all to the GPU, out of the memory-mapped model: on a model bigger than RAM that is a chain of 16 KB page faults at 0.2 GB/s. With 64-token chunks a prompt read at 3.9 tok/s. The engine had worked around it by reading prompts 8 tokens at a time through the expert cache, 26 tok/s. Now the copy for a big chunk is a set of parallel direct reads from the model file, the same reads the cache uses, so every expert is read once per 1024-token chunk at SSD speed: a 2052-token prompt went from 80 s to the first token to **28 s**, 26 to **73 tok/s**, measured on a hot Mac; generation speed did not change.
 
-**Cache-aware routing, off by default.** The router picks 10 of 512 experts per token, and many picks are close calls. With `LLAMA_MOE_ROUTE_BIAS=0.25` the engine scores experts already in the cache 25% higher before the pick, so a close call goes to an expert it already holds. The weights the chosen experts get stay unbiased. Measured on 4,096 tokens of text against the unbiased model, and in sessions run in turn on one Mac:
+**Cache-aware routing, off by default.** The router picks 10 of 512 experts per token ([from the model file](bench/2026-12-13/model-facts.txt)), and many picks are close calls. With `LLAMA_MOE_ROUTE_BIAS=0.25` the engine scores experts already in the cache 25% higher before the pick, so a close call goes to an expert it already holds. The weights the chosen experts get stay unbiased. Measured on 4,096 tokens of text against the unbiased model, and in sessions run in turn on one Mac:
 
 | Bias | Cache hits | Reads from the SSD | Perplexity | Same top token as unbiased | Speed on a hot Mac |
 |---|---:|---:|---:|---:|---:|
 | none | 90.0% | | 5.43 | | 10.0 tok/s |
-| 0.25 | 93.3% | a third fewer | 5.40 | 91.6% | **11.4 tok/s (+14%)** |
+| 0.25 | 93.3% | a third fewer | 5.40 | 91.6% | **10.6 tok/s (+7%)** |
 | 0.5 | 94.6% | 46% fewer | 5.36 | 91.1% | no faster |
 
 The text it predicts is as good, but about one token in twelve differs from the unbiased model's, so it stays off unless you ask for it: start the dashboard with `LLAMA_MOE_ROUTE_BIAS=0.25` in the environment. On a cool Mac it is not measured yet.
@@ -274,7 +276,7 @@ nonos-local               # opens http://127.0.0.1:7777
 
 **Skills.** The agent loads a method when a task calls for one: a security audit of source code that only reports what it proves with a test, code review, checking third-party code before it runs, finding the bug a patch fixed, static triage of a binary with the tools on your Mac, debugging to the root cause, tests that catch bugs, measured performance work, and evidence for every claim in a report. Only their names sit in its instructions, so a long method costs context only in the jobs that use it. Add your own as `~/local-ai/skills/<name>/SKILL.md`: a `name`, a one-line `description` of when to use it, then the method.
 
-**Long jobs.** The 180B now has 32K tokens of context (it costs 0.6 GB: only 12 of its 48 layers keep a KV cache). Near the limit the agent asks the engine for the exact length of the next request and trims old tool output to fit; if the engine still refuses, it trims to what the engine counted and asks again. A long job no longer ends with "exceeds the available context size", and the model is never restarted for it.
+**Long jobs.** The 180B now has 32K tokens of context (it costs 0.8 GB: only 12 of its 48 layers keep a KV cache, see [model-facts.txt](bench/2026-12-13/model-facts.txt)). Near the limit the agent asks the engine for the exact length of the next request and trims old tool output to fit; if the engine still refuses, it trims to what the engine counted and asks again. A long job no longer ends with "exceeds the available context size", and the model is never restarted for it.
 
 ```mermaid
 flowchart TD

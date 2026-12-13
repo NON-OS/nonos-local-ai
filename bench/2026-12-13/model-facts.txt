@@ -1,0 +1,13 @@
+Read from the GGUF header of Qwen3.8-Flash-Next-GSQ-RCO-abliterated-IQ2_XS-00001-of-00002.gguf with gguf-py GGUFReader
+  qwen4exp.block_count = 48
+  qwen4exp.expert_count = 512
+  qwen4exp.expert_used_count = 10
+  qwen4exp.full_attention_interval = 4
+  qwen4exp.attention.head_count_kv = 2
+  qwen4exp.attention.key_length = 256
+  qwen4exp.attention.value_length = 256
+
+Layers with full attention (and a KV cache): 48 / 4 = 12
+KV cache per token, f16 (the default, no -ctk/-ctv in server/models.json): 12 layers x 2 heads x (256+256) x 2 bytes = 24576 bytes
+At -c 32768: 805306368 bytes = 0.81 GB (0.75 GiB), main model only; the MTP head adds its own small cache
+Experts per token: 10 of 512 in each of 48 layers
