@@ -15,7 +15,9 @@ CHAT_RULES = ("You run locally on the user's Mac: your weights are files on its 
 
 # Greetings and small talk get a reply without a model call, a folder or a single tool.
 SMALL_TALK = re.compile(r"^\s*(hi|hey+|hello|hiya|yo|sup|hola|ciao|salut|hallo|thanks|thank you|thx|ty|grazie|ok|okay|"
-                        r"cool|nice|test|testing|ping|good (morning|evening|night))\s*[!.?]*\s*$", re.I)
+                        r"cool|nice|test|testing|ping|good (morning|evening|night)|how are you( doing)?|how'?s it going|"
+                        r"wh?at'?s up|who are you|what are you|what can you do|what do you do|are you there)"
+                        r"\s*[!.?£]*\s*$", re.I)
 SMALL_TALK_REPLY = ("Hi. Give me a task and, if you like, a project folder, and I will do the work myself, "
                     "for example \"the tests fail, find and fix the bugs\" or \"build a CLI that converts CSV to JSON, "
                     "with tests\".")

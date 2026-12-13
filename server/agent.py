@@ -41,14 +41,19 @@ class Agent:
             SANDBOX.mkdir(parents=True, exist_ok=True)
             job = self.new_job(task, model, auto, SANDBOX, net)
             self.emit(job, "final", text=SMALL_TALK_REPLY)
+            root = job["root"]
+            if job.get("fresh") and root.parent == SANDBOX and root.is_dir() and not any(root.iterdir()):
+                root.rmdir()      # a fresh folder the job never wrote to: nothing to keep
             job["done"] = True
             self.emit(job, "done")
             return job["id"]
         work = project_folder(folder) if folder else fresh_folder(task)
+        fresh = not folder
         cutoff = time.time() - 3600
         for jid in [j for j, v in self.jobs.items() if v["done"] and v["events"] and v["events"][-1]["t"] < cutoff]:
             del self.jobs[jid]   # a finished job's events hold file contents; keep them an hour, not forever
         job = self.new_job(task, model, auto, work, net)
+        job["fresh"] = fresh
         threading.Thread(target=self._run, args=(job, max_steps), daemon=True).start()
         return job["id"]
 
