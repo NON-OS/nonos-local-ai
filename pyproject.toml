@@ -9,6 +9,8 @@ dependencies = ["cryptography"]
 target-version = "py312"
 line-length = 120
 src = ["server"]
+# bench/<date>/ keeps the scripts behind a day's numbers exactly as they ran: they are evidence, not code to restyle
+extend-exclude = ["bench/20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "UP", "SIM", "PL", "RUF"]
