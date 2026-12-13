@@ -1,3 +1,59 @@
+diff --git a/common/speculative.cpp b/common/speculative.cpp
+index db54aef53..8fbab00c3 100644
+--- a/common/speculative.cpp
++++ b/common/speculative.cpp
+@@ -420,7 +420,8 @@ struct common_speculative_impl_draft_simple : public common_speculative_impl {
+                 const llama_token id = dparams.at(seq_id).result_q ? id_sampled : cur_p->data[0].id;
+ 
+                 // only collect very high-confidence draft tokens
+-                if (cur_p->data[0].p < params.p_min) {
++                const float p_min = dparams.at(seq_id).p_min >= 0.0f ? dparams.at(seq_id).p_min : params.p_min;
++                if (cur_p->data[0].p < p_min) {
+                     drafting[seq_id] = false;
+                     n_drafting--;
+ 
+@@ -884,7 +885,7 @@ struct common_speculative_impl_draft_eagle3 : public common_speculative_impl {
+ 
+                 result.push_back(id);
+ 
+-                if (params.n_max <= (int) result.size()) {
++                if (params.n_max <= (int) result.size() || (dp.n_max > 0 && dp.n_max <= (int) result.size())) {
+                     drafting[seq_id] = false;
+                     n_drafting--;
+                     continue;
+@@ -2337,7 +2338,8 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
+                 const llama_token id = dparams.at(seq_id).result_q ? id_sampled : cur_p->data[0].id;
+ 
+                 // only collect very high-confidence draft tokens
+-                if (cur_p->data[0].p < params.p_min) {
++                const float p_min = dparams.at(seq_id).p_min >= 0.0f ? dparams.at(seq_id).p_min : params.p_min;
++                if (cur_p->data[0].p < p_min) {
+                     drafting[seq_id] = false;
+                     n_drafting--;
+ 
+@@ -2355,7 +2357,7 @@ struct common_speculative_impl_draft_mtp : public common_speculative_impl {
+                     dp.result_q->emplace_back(cur_p->data, cur_p->data + cur_p->size);
+                 }
+ 
+-                if (params.n_max <= (int) result.size()) {
++                if (params.n_max <= (int) result.size() || (dp.n_max > 0 && dp.n_max <= (int) result.size())) {
+                     drafting[seq_id] = false;
+                     n_drafting--;
+                     continue;
+diff --git a/common/speculative.h b/common/speculative.h
+index 949114f35..017781348 100644
+--- a/common/speculative.h
++++ b/common/speculative.h
+@@ -79,6 +79,9 @@ struct common_speculative_draft_params {
+     // the target's temp and seed, read only when the drafter samples probabilistically
+     float    temp = 1.0f;
+     uint32_t seed = LLAMA_DEFAULT_SEED;
++
++    // NØNOS: per-request confidence cutoff for the drafters that sample token by token (-1: the drafter's own p_min)
++    float p_min = -1.0f;
+ };
+ 
+ common_speculative_draft_params & common_speculative_get_draft_params(common_speculative * spec, llama_seq_id seq_id);
 diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
 index 88def1505..729d2612f 100644
 --- a/ggml/src/ggml-backend.cpp
@@ -634,3 +690,63 @@ index e2e9adad5..c3a84c32c 100644
  };
  
  // builds the experts selected by mm_ids up to the down projection, from the MoE cache if cached: [n_embd, n_expert_used, n_tokens]
+diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
+index d6be6561b..8537a60cd 100644
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -3890,9 +3890,11 @@ private:
+ 
+                         const bool spec_reject = slot.use_spec_rejection();
+ 
++                        // NØNOS: the request's own draft length, within what fits the slot
++                        const int n_req_max = slot.task->params.speculative.draft.n_max;
+                         common_speculative_get_draft_params(spec.get(), slot.id) = {
+                             /* .drafting = */ true,
+-                            /* .n_max    = */ n_draft_max,
++                            /* .n_max    = */ n_req_max > 0 ? std::min(n_draft_max, n_req_max) : n_draft_max,
+                             /* .pos0     = */ slot.prompt.tokens.pos_next(),
+                             /* .id_last  = */ slot.sampled,
+                             /* .prompt   = */ &slot.spec_prompt,
+@@ -3901,6 +3903,8 @@ private:
+                             /* .temp     = */ slot.task->params.sampling.temp,
+                             /* .seed     = */ slot.task->params.sampling.seed,
+                         };
++                        // NØNOS: and its own confidence cutoff
++                        common_speculative_get_draft_params(spec.get(), slot.id).p_min = slot.task->params.speculative.draft.p_min;
+ 
+                         drafting.push_back(&slot);
+                     }
+diff --git a/tools/server/server-schema.cpp b/tools/server/server-schema.cpp
+index e111e983d..fc56f4cc2 100644
+--- a/tools/server/server-schema.cpp
++++ b/tools/server/server-schema.cpp
+@@ -197,21 +197,22 @@ std::vector<std::unique_ptr<field>> make_llama_cmpl_schema(const common_params &
+     // Speculative decoding params
+     //
+ 
+-    // TODO: to keep things simple, we disable speculative parameter adjustments for now
+-#if 0
+-    // TODO: for now, be able to adjust only the draft-model based speculative parameters
++    // NØNOS: the draft length and the confidence cutoff can be set per request, so chat and the agent each get
++    // their best setting from one server; never more than the server's --spec-draft-n-max
+     add((new field_num("speculative.n_max", params.speculative.draft.n_max))
+         ->set_hard_limits(0, INT32_MAX)
+         ->set_desc("Maximum number of tokens to draft during speculative decoding"));
+ 
+-    add((new field_num("speculative.n_min", params.speculative.draft.n_min))
+-        ->set_hard_limits(0, INT32_MAX)
+-        ->set_desc("Minimum number of draft tokens to use for speculative decoding");
+-
+     add((new field_num("speculative.p_min", params.speculative.draft.p_min))
+         ->set_hard_limits(0.0f, 1.0f)
+         ->set_desc("Minimum speculative decoding probability for draft tokens (0 = greedy)"));
+ 
++    // TODO: to keep things simple, we disable speculative parameter adjustments for now
++#if 0
++
++    add((new field_num("speculative.n_min", params.speculative.draft.n_min))
++        ->set_hard_limits(0, INT32_MAX)
++        ->set_desc("Minimum number of draft tokens to use for speculative decoding");
+ 
+     add((new field_str("speculative.type"))
+         ->set_desc("Speculative decoding method (for debugging and research purposes)")

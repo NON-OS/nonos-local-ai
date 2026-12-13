@@ -1,0 +1,86 @@
+{
+ "label": "cool-nonos-2",
+ "cache_mib": 10240,
+ "args": [
+  "-m",
+  "/Users/nonos/local-ai/models/qwen38-flash-next-uncensored-iq2xs/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-IQ2_XS-00001-of-00002.gguf",
+  "--cpu-moe",
+  "--lazy-mode",
+  "on",
+  "--jinja",
+  "-c",
+  "8192",
+  "-np",
+  "1",
+  "-md",
+  "/Users/nonos/local-ai/models/qwen38-flash-next-uncensored-iq2xs/mtp-Qwen3.8-Flash-Next-Q4_0.gguf",
+  "--spec-type",
+  "draft-mtp",
+  "--spec-draft-n-max",
+  "4",
+  "-ub",
+  "8",
+  "--moe-cache-mib",
+  "10240",
+  "--port",
+  "8093",
+  "--host",
+  "127.0.0.1",
+  "--no-webui"
+ ],
+ "started": "2026-12-13 10:29:09",
+ "wal_384": [
+  {
+   "run": 1,
+   "tokens": 384,
+   "tok_s": 17.14,
+   "draft": 556,
+   "accepted": 243,
+   "thermal_level": 0
+  },
+  {
+   "run": 2,
+   "tokens": 384,
+   "tok_s": 17.75,
+   "draft": 556,
+   "accepted": 243,
+   "thermal_level": 0
+  },
+  {
+   "run": 3,
+   "tokens": 384,
+   "tok_s": 17.26,
+   "draft": 556,
+   "accepted": 243,
+   "thermal_level": 2
+  }
+ ],
+ "prompt": [],
+ "sustained_1000": {
+  "tokens": 1000,
+  "tok_s": 11.04,
+  "wall_s": 93.4,
+  "per_100_tok_s": [
+   12.3,
+   10.2,
+   10.4,
+   10.2,
+   12.3,
+   13.2,
+   11.1,
+   11.1,
+   11.5
+  ],
+  "chunk_gap_ms": {
+   "p50": 0.1,
+   "p99": 356.1,
+   "max": 1196.2
+  },
+  "draft_n": 1520,
+  "draft_accepted": 618,
+  "watts_avg": 30.8,
+  "joules_per_token": 2.8,
+  "on_ac": true,
+  "thermal_level": 2
+ }
+}

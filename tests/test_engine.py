@@ -89,5 +89,11 @@ class DraftPerPurpose(unittest.TestCase):
         self.assertEqual(self.body_for("chat", spec)["speculative.n_max"], 3)
         self.assertEqual(self.body_for("agent", spec)["speculative.n_max"], 4)
 
+    def test_draft_with_a_confidence_cutoff(self):
+        spec = {"kind": "llama", "draft": {"chat": {"n": 3, "p_min": 0.5}, "agent": 6}}
+        body = self.body_for("chat", spec)
+        self.assertEqual((body["speculative.n_max"], body["speculative.p_min"]), (3, 0.5))
+        self.assertNotIn("speculative.p_min", self.body_for("agent", spec))
+
     def test_models_without_a_table_keep_the_server_default(self):
         self.assertNotIn("speculative.n_max", self.body_for("agent", {"kind": "llama"}))

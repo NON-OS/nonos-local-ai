@@ -22,7 +22,7 @@ Everything listens on <code>127.0.0.1</code>. Web traffic goes out through Tor.
 Most "run AI locally" guides stop at a chat window. This one goes further:
 
 - **Uncensored models**, measured on an Apple M5 with 24 GB: a 35B for real work, a 9B for quick answers, and a 180B that is nearly three times bigger than the Mac's memory.
-- **The NØNOS engine**, a patch to llama.cpp that reads a model's experts from the SSD 19 times faster than stock. A 68 GB model runs 5 times faster on a 24 GB Mac: 18 tok/s in chat, 25.8 on code edits, 33 reading the prompt. It works with any GGUF mixture-of-experts model, and the expert cache sizes itself to your RAM.
+- **The NØNOS engine**, a patch to llama.cpp that reads a model's experts from the SSD 19 times faster than stock. On a 24 GB Mac the 68 GB 180B writes 16 to 18 tok/s on a cool Mac and 9 to 11 once it is hot, and code edits at 19. That is 14 to 20% faster than current llama.cpp master, which has since added its own expert cache, and 5 times the llama.cpp 1.1.1 release. It works with any GGUF mixture-of-experts model, and the expert cache sizes itself to your RAM.
 - **Your models in any app.** Editors, scripts and chat apps can use them at `http://127.0.0.1:7777/v1`, the chat format most AI apps already speak.
 - **Battery aware.** Live watts and battery in the sidebar, energy per token in the bench, and the model frees its memory when idle on battery.
 - **A dashboard** in your browser in the NØNOS print style, with four themes: rosa, white, dark and black. Chat, live RAM and speed, model switching, Tor status.
@@ -58,7 +58,7 @@ Measured on an Apple M5 with 24 GB (MacBook Air), macOS 26.6, on the charger. Sp
 |---|---:|---:|:---:|---|
 | **Qwen4 35B-A3B Uncensored** (AtomicChat IQ2_XS + MTP) | 12.4 GB | **40 to 47 tok/s** | yes | the agent, code, reasoning |
 | **DeepSeek V4 Pro → Qwen3.5 9B** (heretic, Q6_K) | ~8 GB | **17 tok/s** | yes | fast answers, council drafts |
-| **Qwen3.8 Flash-Next 180B** (GSQ-RCO IQ2_XS, abliterated) on the NØNOS engine | 11 GB of 68 GB | **18.1 to 18.3 tok/s**, edits **25.8**, prompt **33** | yes | hard questions, long answers, the agent |
+| **Qwen3.8 Flash-Next 180B** (GSQ-RCO IQ2_XS, abliterated) on the NØNOS engine | 11 GB of 68 GB | **16 to 18 tok/s** cool, 9 to 11 hot, edits **19**, prompt 23 to 33 | yes | hard questions, long answers, the agent |
 
 The 35B keeps its 11.5 GB lookup table on the SSD and reads only the rows it needs, so it fits in 24 GB. Qwen4's own multi-token prediction heads draft two tokens ahead, which took it from 37.9 to 47.1 tok/s in our runs.
 
@@ -70,18 +70,21 @@ Qwen3.8 Flash-Next has 125B parameters in a mixture of experts plus a 51B n-gram
 
 We measured that path on the M5's SSD: 16 KB page faults, one at a time, give 0.22 GB/s. Large reads with four or more in flight give 6.9 GB/s. The [engine patch](engine/moe-fast-read.patch) reads missed experts with parallel direct reads straight into the cache, which on Apple Silicon is memory the GPU reads in place. It also keeps the experts out of the page cache, so they no longer crowd the cache out of RAM.
 
-| Same model, same Mac, same answers | Writing | Reading the prompt |
-|---|---:|---:|
-| stock llama.cpp 1.1.1 | 3.6 to 5.1 tok/s | 2.5 tok/s |
-| NØNOS engine | **18.1 to 18.3 tok/s**, code edits **25.8** | **33 tok/s** |
+| Same model, same Mac, same flags, same answers | 300-word answer | 1000-token answer | Reading the prompt |
+|---|---:|---:|---:|
+| llama.cpp 1.1.1 release | 3.6 to 5.1 tok/s | | 2.5 tok/s |
+| llama.cpp master, 13 December 2026 (its own expert cache) | 14.8 tok/s (13.2 to 16.0) | 8.5 tok/s | |
+| NØNOS engine | **16.9 tok/s** (15.9 to 17.8) | **10.2 tok/s** | 23 to 33 tok/s |
 
-Six things took it from 3.6 to 18 on prose, 25.8 on code edits and 33 on prompt reading, each measured on its own:
+The master and NØNOS rows come from two rounds run in turn on one Mac, each started cool, with a 10 GB cache and the same MTP drafts: six short answers and two long ones per engine. A fanless MacBook Air heats within a minute of writing, so the 1000-token answers and anything after the first minute run slower. After ten minutes of nonstop writing it holds 8.6 to 10.9 tok/s at 13 to 16 W. At the start it draws about 22 W, 2 joules per token for the whole Mac.
+
+Six things took it from 3.6 to 16 to 18 on prose, 19 on code edits and 23 to 33 on prompt reading, each measured on its own:
 
 1. **Parallel direct reads.** The fill reads missed experts at about 4.2 GB/s instead of 0.22, which took writing to 10.5 to 11.8 tok/s.
 2. **A bigger expert cache, without Metal residency sets.** Going from a 6 GB to a 9 to 10 GB cache lifts the hit rate from 87% to 93%. With the same 9 GB cache, turning residency sets off took writing from 10.7 to 11.0 tok/s to 12.9 to 13.4. At 12 GB it drops back to 12 tok/s and at 14 GB the Mac swaps, so on 24 GB the cache is 10 GB; other Macs get theirs from their own RAM.
 3. **The model's own MTP head drafts two tokens ahead**, and the 180B checks both in one pass: 16.1 to 16.4 tok/s, four runs out of four on the charger, temperature 0. With the chat's normal sampling (temperature 0.6) fewer drafts land and it writes at 13 to 15 tok/s.
 4. **Split-phase experts.** When a layer's router picks its experts, the GPU computes the ones already in the cache while the SSD reads the missing ones, then computes those. Before, the GPU sat idle for every read. Each part reads the other's experts as zero, so the answers are bit-identical (checked by hash on every run): 16.8 to 18.3 tok/s on the same prompt. `LLAMA_MOE_SPLIT=0` turns it off.
-5. **Draft length per task.** Chat drafts three tokens ahead: 18.1 tok/s on prose against 17.0 with two. The agent drafts four, because an edited file repeats the file it just read and nearly every draft lands (718 of 723): code edits went from 19.9 to **25.8 tok/s**. Four is too many for prose (16.8), so each request asks for its own length.
+5. **Draft settings per request.** Upstream llama.cpp ignores the draft length a request asks for, so one server drafted the same for chat and for code. The patch turns per-request length and confidence cutoff back on. Chat drafts three tokens ahead. The agent drafts six with a 0.7 cutoff, because an edited file repeats the file it just read and 99% of its drafts land: code edits went from 14.4 to **19.2 tok/s**, with the same answers, in three rounds run in turn on one server on a hot Mac. A cutoff does not help prose: it dropped a quarter of the drafts without making the answer faster.
 6. **Small prompt chunks.** llama.cpp reads a prompt in chunks of 512 tokens, and for any chunk of 32 tokens or more it copies every expert of a layer to the GPU, all 512 of them. On a model whose experts live on the SSD, that is most of the model per chunk. Chunks of 8 tokens go through the expert cache instead and read only the experts their tokens use: a 1383-token prompt in 42 s instead of 86 s (33 tok/s), and the agent rereads its prompt at every step. Chunks must stay larger than the draft length plus one, which is why drafts stop at four.
 
 What did not help, so it is not in the patch:
@@ -99,6 +102,15 @@ What did not help, so it is not in the patch:
 ```
 
 `--cpu-moe` leaves the experts on the SSD, `--moe-cache-mib` sets the expert cache in GPU memory (about three quarters of your RAM minus 8 GB is a good start), and `-ub 8` turns on the small prompt chunks. To list it in the dashboard, copy the `qwen38fn` entry in `server/models.json` and change the path and file; `moe_cache` then sizes the cache from each Mac's RAM by itself.
+
+**Measure your own Mac.** Every number above is from one 24 GB Apple M5. To measure yours, with the 180B and the engine installed:
+
+```bash
+~/local-ai/venv/bin/python scripts/bench_engine.py            # about 5 minutes
+~/local-ai/venv/bin/python scripts/bench_engine.py --heat 10  # plus 10 minutes of nonstop writing
+```
+
+It starts the engine the way the dashboard does, then prints a table: the same 300-word answer three times, prompt reading and time to the first token at 128, 512 and 2048 tokens, a 1000-token answer with its slowest stretch, the whole Mac's watts and joules per token, and with `--heat`, the speed every half minute while the Mac warms up. It saves the result to `bench/`, naming your chip, RAM and macOS version and nothing else about the machine. If you run it on another Mac, [open an issue](https://github.com/NON-OS/nonos-local-ai/issues) with the table: 16 GB, 32 GB, 64 GB, M1 to M4 and Macs with fans are all unmeasured.
 
 For scale: you read at about 5 words a second. Cloud models stream at 40 to 80. Groq and Cerebras chips do 500 and up.
 
@@ -194,8 +206,8 @@ The Tor panel shows the exit, and **leak test** proves in one click that the exi
 
 - **It is not Opus.** These are 9 to 180 billion parameter models, the largest at 2 bits. They are good company for everyday code, writing, research and private questions. On hard systems work (kernels, unsafe Rust, concurrency) they make mistakes a frontier model would not. Check their work.
 - **Speed is memory bound.** The M5's memory bandwidth sets the ceiling, not the software. More GB/s, more tokens.
-- **Bigger than RAM has a cost.** The 180B writes at 13 to 18 tok/s in chat with sampling, under half the 35B, because some of the experts it needs still come from the SSD on each token. It runs hot on long tasks, and the agent rests between steps when macOS reports heat. The 35B stays the default.
-- **The engine is a patch, not upstream.** It is written for llama.cpp 1.1.1 and Apple Silicon. Other systems fall back to the stock path.
+- **Bigger than RAM has a cost.** The 180B writes at 16 to 18 tok/s on a cool Mac and 9 to 11 once it is hot, under half the 35B, because some of the experts it needs still come from the SSD on each token. It runs hot on long tasks, and the agent rests between steps when macOS reports heat. The 35B stays the default.
+- **The engine is a patch, not upstream.** It is written for llama.cpp 1.1.1 and Apple Silicon. Other systems fall back to the stock path. llama.cpp master now has an expert cache and direct reads of its own; the engine is 14 to 20% ahead of it on this Mac, and porting the patch onto master is under way.
 
 ## Docs
 

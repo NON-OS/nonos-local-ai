@@ -73,7 +73,7 @@
       "--spec-type",
       "draft-mtp",
       "--spec-draft-n-max",
-      "4",
+      "6",
       "-ub",
       "8"
     ],
@@ -85,7 +85,10 @@
     },
     "draft": {
       "chat": 3,
-      "agent": 4
+      "agent": {
+        "n": 6,
+        "p_min": 0.7
+      }
     }
   }
 }
