@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import re
 import platform
 import statistics
 import subprocess
@@ -112,6 +113,19 @@ def stream(prompt: str, tokens: int) -> dict:
             "thermal": power.THERMAL_NAMES[power.thermal_level() or 0]}
 
 
+def context_memory(log: str) -> dict:
+    """The context and cache sizes the engine itself printed while loading (needs -lv 4), in MiB."""
+    mem: dict = {"n_ctx": None, "kv_mib": [], "recurrent_mib": None}
+    if m := re.search(r"llama_context: n_ctx\s+=\s+(\d+)", log):
+        mem["n_ctx"] = int(m.group(1))
+    for m in re.finditer(r"llama_kv_cache: size =\s+([\d.]+) MiB \(\s*(\d+) cells,\s+(\d+) layers", log):
+        mem["kv_mib"].append({"mib": float(m.group(1)), "cells": int(m.group(2)), "layers": int(m.group(3))})
+    if m := re.search(r"llama_memory_recurrent: size =\s+([\d.]+) MiB", log):
+        mem["recurrent_mib"] = float(m.group(1))
+    mem["total_mib"] = round(sum(k["mib"] for k in mem["kv_mib"]) + (mem["recurrent_mib"] or 0), 2)
+    return mem
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--heat", type=float, default=0, help="minutes of nonstop writing to measure throttling")
@@ -139,7 +153,7 @@ def main() -> None:
     out.parent.mkdir(exist_ok=True)
     with open(out.with_suffix(".log"), "w") as log:
         srv = subprocess.Popen([str(binary), "-m", str(gguf), *args, "--moe-cache-mib", str(cache),
-                                "--host", "127.0.0.1", "--port", str(PORT), "--no-webui"], stdout=log, stderr=subprocess.STDOUT)
+                                "--host", "127.0.0.1", "--port", str(PORT), "--no-webui", "-lv", "4"], stdout=log, stderr=subprocess.STDOUT)
     try:
         t0 = time.time()
         while True:
@@ -151,6 +165,8 @@ def main() -> None:
             except Exception:
                 time.sleep(1)
         res["load_s"] = round(time.time() - t0, 1)
+        res["memory"] = context_memory(out.with_suffix(".log").read_text())
+        print("context memory:", res["memory"], flush=True)
         chat("Explain how a lighthouse keeper prepares for a storm.", 96)   # fills the expert cache, as the dashboard does
 
         res["answer_300_words"] = []

@@ -11,3 +11,12 @@ Layers with full attention (and a KV cache): 48 / 4 = 12
 KV cache per token, f16 (the default, no -ctk/-ctv in server/models.json): 12 layers x 2 heads x (256+256) x 2 bytes = 24576 bytes
 At -c 32768: 805306368 bytes = 0.81 GB (0.75 GiB), main model only; the MTP head adds its own small cache
 Experts per token: 10 of 512 in each of 48 layers
+
+Correction: the line above counts the attention KV cache only. The engine also keeps an indexer cache
+(K only, 128 dims) on the same 12 layers. What the engine itself printed at 8K (bench/push-c5mtp.log, -lv 4):
+  llama_kv_cache: size =  192.00 MiB (  8192 cells,  12 layers, ...), K (f16): 96.00 MiB, V (f16): 96.00 MiB
+  llama_kv_cache: size =   48.00 MiB (  8192 cells,  12 layers, ...), K (f16): 48.00 MiB, V (f16):  0.00 MiB   (indexer)
+  llama_kv_cache: size =   16.00 MiB and 4.00 MiB (8192 cells, 1 layer)                                     (MTP head)
+  llama_memory_recurrent: size = 491.62 MiB (4 cells, 48 layers, 4 seqs)                                     (fixed, not per token; that run had 4 slots)
+No log yet prints the sizes at 32K. scripts/bench_engine.py now runs the engine at -lv 4 and saves these lines
+in its result as "memory", so the next run measures them.
