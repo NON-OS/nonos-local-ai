@@ -26,6 +26,8 @@ git_net=()
 if [[ ${1:-} == --tor || -e $HOME_DIR/tor-only || ${NONOS_LOCAL_TOR_ONLY:-} == 1 ]]; then
   nc -z 127.0.0.1 9050 || { echo "Tor only is on but Tor is not running: brew services start tor"; exit 1; }
   git_net=(-c http.proxy=socks5h://127.0.0.1:9050 -c https.proxy=socks5h://127.0.0.1:9050)
+  # anything else in the build that reaches the network (cmake downloads) goes through Tor as well
+  export ALL_PROXY=socks5h://127.0.0.1:9050 HTTPS_PROXY=socks5h://127.0.0.1:9050 https_proxy=socks5h://127.0.0.1:9050
   echo "fetching through Tor"
 fi
 
@@ -54,9 +56,10 @@ sdk=$(ls -d /Library/Developer/CommandLineTools/SDKs/MacOSX[0-9]*.[0-9]*.sdk 2>/
 [[ -n $sdk ]] || sdk=$(xcrun --show-sdk-path)
 export SDKROOT=$sdk
 
+# the engine runs with --no-webui: never download llama.cpp's prebuilt chat UI at build time
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_SYSROOT=$sdk \
   -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF \
-  -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF
+  -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_USE_PREBUILT_UI=OFF -DLLAMA_BUILD_UI=OFF
 cmake --build build --target llama-server -j $(sysctl -n hw.perflevel0.physicalcpu)
 
 mkdir -p $OUT
