@@ -110,6 +110,8 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                 return self._json(setup_plan.plan_json())
             except Exception as e:  # detection is best effort; the UI falls back to the CLI hint
                 return self._json({"error": str(e)})
+        if path == "/api/agent/current":
+            return self._json(AGENT.current())
         if path.startswith("/api/agent/events/"):
             return self._agent_events(path.rsplit("/", 1)[1])
         f = (WEB / ("index.html" if path == "/" else path.lstrip("/"))).resolve()
@@ -162,7 +164,7 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                     return self._json({"error": f"net must be one of {list(NET_MODES)}"}, 400)
                 jid = AGENT.start(body["task"], body.get("model", DEFAULT_MODEL), auto=bool(body.get("auto")),
                                   max_steps=int(body.get("max_steps", 60)), folder=body.get("folder", "").strip(),
-                                  net=net)
+                                  net=net, follow=str(body.get("follow", "")))
                 return self._json({"id": jid, "folder": str(AGENT.jobs[jid]["root"])})
             if path == "/api/agent/undo":
                 return self._json({"ok": True, "text": AGENT.undo(body["id"])})

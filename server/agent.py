@@ -21,6 +21,16 @@ from signing import SIGNER, model_record, sign_receipt
 from tools import run_tool
 
 
+
+def followup(task: str, prior: dict | None) -> str:
+    """A follow-up task carries the earlier task and its report, so "now add a --pretty flag" makes sense."""
+    if not prior:
+        return task
+    return (f"This continues earlier work in this same folder.\nEarlier task: {prior['task']}\n"
+            f"Your report then:\n{prior['final'][:3000]}\n\nNew task: {task}\n"
+            "Start by mapping the folder to see where things stand, then do the new task in the existing project. "
+            "Keep its layout and style, and keep every existing test passing.")
+
 class Agent:
     def __init__(self) -> None:
         self.jobs: dict[str, dict] = {}
@@ -35,8 +45,22 @@ class Agent:
         self.jobs[jid] = job
         return job
 
+    def summary(self, job: dict) -> dict:
+        """What the page needs to show a job again after a reload, or to offer a follow-up."""
+        final = next((e.get("text", "") for e in reversed(job["events"]) if e["kind"] == "final"), "")
+        return {"id": job["id"], "task": job["task"], "folder": str(job["root"]), "net": job["net"],
+                "model": job["model"], "started": job["events"][0]["t"] if job["events"] else time.time(),
+                "done": job["done"], "final": final}
+
+    def current(self) -> dict:
+        """The running job, if any, and the last finished one that worked in a project folder."""
+        jobs = sorted(self.jobs.values(), key=lambda j: j["events"][0]["t"] if j["events"] else 0)
+        running = next((j for j in reversed(jobs) if not j["done"]), None)
+        last = next((j for j in reversed(jobs) if j["done"] and j["root"] != SANDBOX), None)
+        return {"running": self.summary(running) if running else None, "last": self.summary(last) if last else None}
+
     def start(self, task: str, model: str, *, auto: bool = False, max_steps: int = 60, folder: str = "",
-              net: str = "off") -> str:
+              net: str = "off", follow: str = "") -> str:
         if SMALL_TALK.match(task):        # "hey" is not a job: answer, no folder, no model, no tools
             SANDBOX.mkdir(parents=True, exist_ok=True)
             job = self.new_job(task, model, auto, SANDBOX, net)
@@ -47,13 +71,22 @@ class Agent:
             job["done"] = True
             self.emit(job, "done")
             return job["id"]
-        work = project_folder(folder) if folder else fresh_folder(task)
-        fresh = not folder
+        prev = self.jobs.get(follow) if follow else None
+        if prev and (not prev["done"] or prev["root"] == SANDBOX
+                     or (folder and project_folder(folder) != prev["root"])):
+            prev = None                   # a follow-up continues a finished job's project, nothing else
+        if prev:
+            work, fresh = prev["root"], False
+        else:
+            work = project_folder(folder) if folder else fresh_folder(task)
+            fresh = not folder
         cutoff = time.time() - 3600
         for jid in [j for j, v in self.jobs.items() if v["done"] and v["events"] and v["events"][-1]["t"] < cutoff]:
             del self.jobs[jid]   # a finished job's events hold file contents; keep them an hour, not forever
         job = self.new_job(task, model, auto, work, net)
         job["fresh"] = fresh
+        if prev:
+            job["prior"] = self.summary(prev)
         threading.Thread(target=self._run, args=(job, max_steps), daemon=True).start()
         return job["id"]
 
@@ -90,11 +123,13 @@ class Agent:
         job["start_commit"] = start_commit = cps.snap("agent start: " + job["task"][:60])
         ctx = model_ctx(MODELS.get(job["model"], {}))
         msgs = [{"role": "system", "content": AGENT_SYSTEM.format(sandbox=job["root"])},
-                {"role": "user", "content": job["task"]}]
+                {"role": "user", "content": followup(job["task"], job.get("prior"))}]
         nudges = 0
         # with the internet off the web tool is not even offered; run_tool refuses it as well
         tools = TOOLS if job["net"] == "tor" else [t for t in TOOLS if t["function"]["name"] != "web_fetch"]
         failed: dict[str, int] = {}
+        since_edit: dict[str, str] = {}   # calls made since the last file change, and what they returned
+        repeats = 0
         try:
             for step in range(1, max_steps + 1):
                 if job["stop"].is_set():
@@ -182,6 +217,16 @@ class Agent:
                     failed[key] = failed.get(key, 0) + 1
                 elif name in MUTATING:
                     failed.clear()      # the folder changed: an old failure may pass now
+                if name in ("write_file", "edit_file"):
+                    since_edit.clear()
+                elif since_edit.get(key) == result:
+                    # the same call, the same answer, nothing edited in between: it is going round in circles
+                    repeats += 1
+                    result = ("NOTE: you already made this exact call since your last edit and got this same "
+                              "output. Nothing changed. Do not run it again: make the next change, or if the task "
+                              "is done, reply DONE: with the report.\n" + result)
+                else:
+                    since_edit[key] = result
                 result, hidden = redact(result)
                 if hidden:
                     self.emit(job, "redacted", name=name, count=hidden)
@@ -203,6 +248,10 @@ class Agent:
                          "search": "pattern", "run": "command", "web_fetch": "url"}.get(name, "")
                 lab = f"{label}={str(args.get(label, ''))[:160]}" if label and args.get(label) is not None else ""
                 msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": fence(name, lab, result[:result_cap(ctx)])})
+                if repeats >= 3:
+                    repeats = 0
+                    msgs.append({"role": "user", "content": "You are repeating checks that already passed and changing "
+                                 "nothing. Stop checking. If the task is done, reply DONE: with the report now."})
             else:
                 # out of steps: one last turn without tools, so the user gets a report and not just a stop
                 msgs.append({"role": "user", "content": OUT_OF_STEPS})

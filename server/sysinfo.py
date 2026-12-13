@@ -43,10 +43,14 @@ _UNITS = {"B": 1 / 2**30, "KB": 1 / 2**20, "MB": 1 / 2**10, "GB": 1.0, "TB": 2**
 
 
 def footprint_gb(pid: int) -> float:
-    """What the process really holds, GPU buffers included (macOS footprint). ps rss misses Metal memory."""
+    """What the process really holds in RAM: its footprint (GPU buffers included; ps rss misses Metal memory)
+    plus the resident pages of the files it maps. llama.cpp maps the weights and the GPU reads them in place,
+    so a 12 GB model shows up as clean mapped file, not as footprint."""
     try:
         out = subprocess.run(["/usr/bin/footprint", str(pid)], capture_output=True, text=True, timeout=5).stdout
     except Exception:
         return 0.0
     m = re.search(r"phys_footprint:\s*([\d.]+)\s*([KMGT]?B)", out)
-    return float(m.group(1)) * _UNITS[m.group(2)] if m else 0.0
+    gb = float(m.group(1)) * _UNITS[m.group(2)] if m else 0.0
+    f = re.search(r"^\s*[\d.]+\s*[KMGT]?B\s+([\d.]+)\s*([KMGT]?B)\s+[\d.]+\s*[KMGT]?B\s+\d+\s+mapped file\s*$", out, re.M)
+    return gb + (float(f.group(1)) * _UNITS[f.group(2)] if f else 0.0)

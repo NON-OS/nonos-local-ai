@@ -47,6 +47,7 @@ export const nearBottom = (el) => el.scrollHeight - el.scrollTop - el.clientHeig
 // The log follows the newest step until the user scrolls up, and follows again once they scroll back down.
 // Deciding from the scroll position alone lost track whenever a card grew by a long output in one go.
 let follow = true;
+const setFollow = (v) => { follow = v; };
 $("#agentLog").addEventListener("wheel", () => requestAnimationFrame(() => { follow = nearBottom($("#agentLog")); }), { passive: true });
 $("#agentLog").addEventListener("keyup", () => { follow = nearBottom($("#agentLog")); });
 $("#agentLog").addEventListener("pointerup", () => { follow = nearBottom($("#agentLog")); });
@@ -68,11 +69,32 @@ $("#agentLog").innerHTML = `<div class="idle-card"><h2>It works<br>while you wat
   <li>Anything it reads from the web makes it ask you again</li><li>One click undoes every change</li></ul></div>`;
 $("#aNet").value = localStorage.getItem("nl.net") || "off";
 
-let lastTask = "";
+let lastTask = "", followId = "";
 // Up arrow in an empty box brings back the last task, to rerun or tweak it
 $("#agentIn").addEventListener("keydown", (e) => {
   if (e.key === "ArrowUp" && !e.target.value && lastTask) { e.preventDefault(); e.target.value = lastTask; }
 });
+
+// After a job, the next task continues in the same project and knows what was done, until "new project"
+const followBar = document.createElement("div");
+followBar.className = "followbar";
+followBar.hidden = true;
+$("#agentForm").prepend(followBar);
+const home = (f) => String(f || "").replace(/^\/Users\/[^/]+/, "~");
+function offerFollowUp(id, folder) {
+  if (!folder || /\/local-ai\/workspace\/?$/.test(folder)) return;   // small talk: no project to continue
+  followId = id;
+  followBar.innerHTML = `<span>NEXT TASK CONTINUES IN <b>${esc(home(folder))}</b> AND KNOWS WHAT WAS DONE</span><button type="button" class="ghost">new project</button>`;
+  followBar.hidden = false;
+  $("button", followBar).onclick = () => { followId = ""; followBar.hidden = true; $("#agentIn").focus(); };
+}
+
+function taskCard(task, folder, net, isFollowUp) {
+  $("#agentLog").innerHTML = ""; setFollow(true);
+  $("#taint").hidden = true;
+  return addCard("task", `<div class="lbl">${isFollowUp ? "FOLLOW-UP" : "TASK"} // <span class="where">${esc(home(folder) || "new folder")}</span>${net === "tor" ? " // INTERNET VIA TOR" : ""}</div><div>${esc(task)}</div>`);
+}
+
 $("#agentForm").onsubmit = async (e) => {
   e.preventDefault();
   const task = $("#agentIn").value.trim();
@@ -81,17 +103,30 @@ $("#agentForm").onsubmit = async (e) => {
   const net = $("#aNet").value;
   localStorage.setItem("nl.folder", folder);
   localStorage.setItem("nl.net", net);
-
-  $("#agentLog").innerHTML = ""; follow = true;
-  $("#taint").hidden = true;
-  const taskCard = addCard("task", `<div class="lbl">TASK // <span class="where">${esc(folder || "new folder")}</span>${net === "tor" ? " // INTERNET VIA TOR" : ""}</div><div>${esc(task)}</div>`);
-  const r = await api("/api/agent/start", { task, model: $("#aModel").value, auto: $("#aAuto").checked, folder, net });
+  const prior = followId;
+  const card = taskCard(task, folder, net, prior);
+  const r = await api("/api/agent/start", { task, model: $("#aModel").value, auto: $("#aAuto").checked, folder, net, follow: prior });
   if (r.error) return void addCard("error", esc(r.error));
   lastTask = task;                       // the task now sits in the log; the box is free for the next one
   $("#agentIn").value = "";
-  if (r.folder) $(".where", taskCard).textContent = r.folder.replace(/^\/Users\/[^/]+/, "~");
+  followBar.hidden = true;
+  if (r.folder) $(".where", card).textContent = home(r.folder);
+  watch(r.id, performance.now(), r.folder);
+};
 
-  const id = r.id, t0 = performance.now();
+// Reloading the page does not lose a running job: it is shown again from its first event and followed live
+api("/api/agent/current").then((c) => {
+  if (!c || c.missing) return;
+  if (c.running && !state.job) {
+    const j = c.running;
+    taskCard(j.task, j.folder, j.net, false);
+    watch(j.id, performance.now() - (Date.now() / 1000 - j.started) * 1000, j.folder);
+  } else if (c.last) {
+    offerFollowUp(c.last.id, c.last.folder);
+  }
+});
+
+function watch(id, t0, folder) {
   state.job = state.lastJob = id;
   $("#agentKill").hidden = false;
   $("#agentUndo").hidden = true;
@@ -211,11 +246,12 @@ $("#agentForm").onsubmit = async (e) => {
         $("#agentKill").hidden = true;
         $("#agentUndo").hidden = edits + runs === 0;   // nothing changed, nothing to undo
         action = "finished";
+        offerFollowUp(id, folder);
         paint(false);
         break;
     }
   };
-};
+}
 $("#agentKill").onclick = () => state.job && api("/api/agent/stop", { id: state.job });
 $("#agentUndo").onclick = async () => {
   if (!state.lastJob) return;

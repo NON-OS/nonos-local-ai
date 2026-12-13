@@ -239,6 +239,9 @@ main { grid-area: main; display: flex; flex-direction: column; min-height: 0; mi
 .agentbar .act { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 .pulse { width: 10px; height: 10px; background: var(--bg); animation: blink .8s steps(2) infinite; flex: none; }
 @keyframes blink { 50% { opacity: 0; } }
+.followbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; border-bottom: 1px dashed var(--ink); font: 12px var(--mono); letter-spacing: 1.5px; }
+.followbar[hidden] { display: none; }
+.followbar button { font-size: 11px; padding: 4px 10px; }
 .taint { border: 1.5px solid var(--ink); padding: 5px; background: repeating-linear-gradient(-45deg, var(--ink) 0 10px, transparent 10px 20px); flex: none; }
 .taint div { background: var(--bg); padding: 8px 12px; font-size: 15px; }
 .taint b { font: 800 12px var(--head); letter-spacing: 2px; margin-right: 8px; }

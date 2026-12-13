@@ -152,3 +152,21 @@ class FreshFolderTest(unittest.TestCase):
         finally:
             a.rmdir()
             b.rmdir()
+
+
+class FootprintTest(unittest.TestCase):
+    OUT = """llama-server [1]: 64-bit    Footprint: 1296 MB (16384 bytes per page)
+
+  Dirty      Clean  Reclaimable    Regions    Category
+    ---        ---          ---        ---    ---
+1173 MB        0 B          0 B         45    untagged (VM_ALLOCATE)
+    0 B      12 GB          0 B         10    mapped file
+1296 MB      12 GB        67 MB       4813    TOTAL
+    phys_footprint: 1296 MB
+"""
+
+    def test_mapped_weights_count(self):
+        import sysinfo
+        from unittest import mock
+        with mock.patch.object(sysinfo.subprocess, "run", return_value=mock.Mock(stdout=self.OUT)):
+            self.assertAlmostEqual(sysinfo.footprint_gb(1), 1296 / 1024 + 12, places=2)
