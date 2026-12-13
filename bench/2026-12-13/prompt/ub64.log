@@ -1,0 +1,38 @@
+0.00.001.157 I srv  llama_server: initializing ...
+0.00.086.512 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.086.633 I srv  init_listene: The UI is disabled
+0.00.086.634 I srv  init_listene: Use --ui/--no-ui (or deprecated --webui/--no-webui) to enable/disable
+0.00.086.678 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.088.105 I srv    load_model: loading model '/Users/nonos/local-ai/models/qwen38-flash-next-uncensored-iq2xs/IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-IQ2_XS-00001-of-00002.gguf'
+0.00.428.747 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.09.058.950 I cmn          init: llama threadpool init, n_threads = 4
+0.10.594.774 I common_speculative_init_result: loading draft model '/Users/nonos/local-ai/models/qwen38-flash-next-uncensored-iq2xs/mtp-Qwen3.8-Flash-Next-Q4_0.gguf'
+0.11.151.336 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 8192, kv_unified = 'false'
+0.11.200.138 W srv          init: chat template supports preserving reasoning, it is enabled by default (may use more tokens, disable via --no-reasoning-preserve)
+0.11.200.157 I srv  server_run_i: model loaded
+0.11.200.196 I srv  server_on_li: listening on http://127.0.0.1:8098
+0.12.044.906 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.12.044.977 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.13.850.248 I slot print_timing: id  0 | task 0 | prompt eval time =    1227.02 ms /    15 tokens (   81.80 ms per token,    12.22 tokens per second)
+0.13.850.251 I slot print_timing: id  0 | task 0 |        eval time =     578.21 ms /    12 tokens (   52.56 ms per token,    19.02 tokens per second)
+0.13.850.251 I slot print_timing: id  0 | task 0 |       total time =    1805.23 ms /    27 tokens
+0.13.850.251 I slot print_timing: id  0 | task 0 |    graphs reused =          1
+0.13.850.252 I slot print_timing: id  0 | task 0 |   graph reallocs =          1    /     0        (same size) / (changed size)
+0.13.850.254 I slot print_timing: id  0 | task 0 | draft acceptance = 0.75000 (    9 accepted /    12 generated), mean len =  5.50
+0.13.850.281 I slot      release: id  0 | task 0 | stop processing: n_tokens = 26, truncated = 0
+0.13.864.783 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 26, t_last = 165296908795
+0.13.875.360 I slot launch_slot_: id  0 | task 5 | processing task, is_child = 0
+2.18.254.512 I slot print_timing: id  0 | task 5 | prompt processing, n_tokens =    450, progress = 0.87, t = 123.99 s / 3.63 tokens per second
+2.33.053.273 I slot print_timing: id  0 | task 5 | prompt processing, n_tokens =    514, progress = 0.99, t = 139.17 s / 3.69 tokens per second
+2.34.450.989 I slot print_timing: id  0 | task 5 | prompt eval time =  140575.61 ms /   518 tokens (  271.38 ms per token,     3.68 tokens per second)
+2.34.450.991 I slot print_timing: id  0 | task 5 |        eval time =       0.00 ms /     1 tokens (    0.00 ms per token,     0.00 tokens per second)
+2.34.450.991 I slot print_timing: id  0 | task 5 |       total time =  140575.61 ms /   519 tokens
+2.34.450.992 I slot print_timing: id  0 | task 5 |    graphs reused =          3
+2.34.450.992 I slot print_timing: id  0 | task 5 |   graph reallocs =          3    /     0        (same size) / (changed size)
+2.34.451.525 I slot      release: id  0 | task 5 | stop processing: n_tokens = 518, truncated = 0
+2.34.469.479 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 518, t_last = 165437510040
+2.34.536.307 I slot launch_slot_: id  0 | task 9 | processing task, is_child = 0
+4.42.249.430 I slot print_timing: id  0 | task 9 | prompt processing, n_tokens =    512, progress = 0.25, t = 127.31 s / 4.02 tokens per second
+6.59.694.413 I slot print_timing: id  0 | task 9 | prompt processing, n_tokens =   1024, progress = 0.50, t = 264.73 s / 3.87 tokens per second
+7.40.713.700 W srv          stop: cancel task, id_task = 9
+Received second interrupt, terminating immediately.

@@ -23,3 +23,9 @@ of RAM for everything but the cache, so a real 16 GB Mac would be slower.
 | `speed2.out` | llama.cpp master with the split-phase port and routing: δ 0, 0.25 and 0.5 in turn, tok/s and cache hit rate |
 | `engine.out`, `engine-*.log` | the NØNOS engine, δ 0 and 0.25 in turn, eight sessions, the dashboard's flags |
 | `*.py`, `*.sh` | the scripts that ran them |
+
+## prompt/: big prompt chunks read straight from the SSD
+
+`ub.out` has one row per chunk size (`-ub`): time to the first token and prompt tok/s at 515 and 2052 tokens, then a
+300-word answer's tok/s. Chunks of 8 and 64 are the engine before the change (64 was stopped after half the prompt, at
+3.9 tok/s, see `ub64.log`); 512, 1024 and 2048 are with the parallel direct reads. All on a hot Mac.

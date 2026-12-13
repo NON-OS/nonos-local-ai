@@ -65,7 +65,7 @@
       "on",
       "--jinja",
       "-c",
-      "8192",
+      "32768",
       "-np",
       "1",
       "-md",
@@ -75,7 +75,9 @@
       "--spec-draft-n-max",
       "6",
       "-ub",
-      "8"
+      "1024",
+      "-b",
+      "1024"
     ],
     "engine": "nonos",
     "file": "IQ2_XS/Qwen3.8-Flash-Next-GSQ-RCO-abliterated-IQ2_XS-00001-of-00002.gguf",

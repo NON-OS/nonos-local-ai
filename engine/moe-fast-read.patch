@@ -177,6 +177,50 @@ index b35067724..81c63ef28 100644
          }
      });
  }
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 8de28ed38..685b5b284 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -3231,6 +3231,10 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+         st.ids = ids;
+     }
+ 
++    // NØNOS: the uploads are collected and read from the model file in parallel (llama_moe_fast_upload), not copied out
++    // of the memory map one page fault at a time
++    std::vector<std::pair<size_t, size_t>> uploads;
++
+     // group consecutive experts and copy them together
+     for (int64_t first = 0; first < n_expert; ) {
+         if (!st.used[first]) {
+@@ -3251,7 +3255,7 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+                 continue;
+             }
+             if (next < e) {
+-                ggml_backend_tensor_set_async(backend, dst, (const uint8_t *) src->data + next*expert_size, next*expert_size, (e - next)*expert_size);
++                uploads.push_back({ next*expert_size, (e - next)*expert_size });
+             }
+             e   += n;
+             next = e;
+@@ -3262,12 +3266,18 @@ bool llama_context::sched_copy_experts(ggml_backend_t backend, const ggml_tensor
+         const size_t padding = last < n_expert - 1 ? std::min<size_t>(expert_size, 512) : 0;
+         const size_t size    = (last + 1 - next)*expert_size + padding;
+         if (size > 0) {
+-            ggml_backend_tensor_set_async(backend, dst, (const uint8_t *) src->data + offset, offset, size);
++            uploads.push_back({ offset, std::min(size, ggml_nbytes(src) - offset) });
+         }
+ 
+         first = last + 1;
+     }
+ 
++    if (!llama_moe_fast_upload(backend, src, dst, uploads)) {
++        for (const auto & [offset, size] : uploads) {
++            ggml_backend_tensor_set_async(backend, dst, (const uint8_t *) src->data + offset, offset, size);
++        }
++    }
++
+     return true;
+ }
+ 
 diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
 index e14fd2a86..7941c5bd5 100644
 --- a/src/llama-graph.cpp
@@ -298,7 +342,7 @@ index 39715bfc3..e61e17c0a 100644
      // list of [first, last) byte ranges within a file
      using ranges = std::vector<std::pair<size_t, size_t>>;
 diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
-index db30860ca..9c0691e02 100644
+index db30860ca..3fbbb5c4c 100644
 --- a/src/llama-moe-cache.cpp
 +++ b/src/llama-moe-cache.cpp
 @@ -6,6 +6,12 @@
@@ -756,8 +800,58 @@ index db30860ca..9c0691e02 100644
      if (lookup.cpu_ids != nullptr) {
          // the cached experts and the misses computed from the host experts, each reads the others as zero
          // the cached experts come first in the graph, so that they are computed while the misses are
+@@ -1083,6 +1413,49 @@ bool llama_moe_cache::copy(ggml_backend_t backend, const ggml_tensor * src, ggml
+     return pimpl->copy(backend, src, dst, graph);
+ }
+ 
++bool llama_moe_fast_upload(ggml_backend_t backend, const ggml_tensor * src, ggml_tensor * dst, const std::vector<std::pair<size_t, size_t>> & ranges) {
++    static const bool on = [] {
++        const char * v = getenv("LLAMA_MOE_FAST_PROMPT");   // on by default; 0 copies out of the memory map as before
++        return v == nullptr || strcmp(v, "0") != 0;
++    }();
++    if (!on || ranges.empty() || !moe_fast_read_enabled() || dst->buffer == nullptr || !moe_bank_cpu_writable(dst->buffer) || dst->data == nullptr) {
++        return false;
++    }
++    size_t file_off = 0;
++    const int fd = llama_mmap_locate(src->data, &file_off);
++    if (fd < 0) {
++        return false;
++    }
++    // the tensor is one contiguous range of the file, so every byte range maps by the same offset
++    size_t last_off = 0;
++    if (llama_mmap_locate((const uint8_t *) src->data + ggml_nbytes(src) - 1, &last_off) != fd || last_off != file_off + ggml_nbytes(src) - 1) {
++        return false;
++    }
++    static const size_t piece = [] {
++        const char * v = getenv("LLAMA_MOE_FAST_PROMPT_KB");
++        const long kb = v ? atol(v) : 2048;
++        return (size_t) std::clamp(kb, 64L, 16384L) * 1024;
++    }();
++    std::vector<moe_fast_read> reads;
++    for (const auto & [off, size] : ranges) {
++        const size_t n = std::min(size, ggml_nbytes(src) - std::min(off, ggml_nbytes(src)));
++        for (size_t o = 0; o < n; o += piece) {
++            reads.push_back({ fd, file_off + off + o, (uint8_t *) dst->data + off + o, std::min(piece, n - o) });
++        }
++    }
++    // dst is written by the CPU, not in the backend queue: the GPU must be done with it and with the queued copies first
++    ggml_backend_synchronize(backend);
++    if (!moe_fast_read_all(reads)) {
++        return false;   // the caller copies every range again, so a failed piece is overwritten
++    }
++    static bool told = false;
++    if (!told) {
++        told = true;
++        LLAMA_LOG_INFO("moe cache: fast prompt reads ON (%s)\n", ggml_backend_buffer_name(dst->buffer));
++    }
++    return true;
++}
++
+ int64_t llama_moe_cache::copy_experts(ggml_backend_t backend, const ggml_tensor * w, ggml_tensor * dst, int64_t e, int64_t last) {
+     return pimpl->copy_experts(backend, w, dst, e, last);
+ }
 diff --git a/src/llama-moe-cache.h b/src/llama-moe-cache.h
-index e2e9adad5..df3d6bfe8 100644
+index e2e9adad5..7ed33f77b 100644
 --- a/src/llama-moe-cache.h
 +++ b/src/llama-moe-cache.h
 @@ -24,6 +24,8 @@ struct llama_moe_cache_lookup {
@@ -769,7 +863,19 @@ index e2e9adad5..df3d6bfe8 100644
  };
  
  // builds the experts selected by mm_ids up to the down projection, from the MoE cache if cached: [n_embd, n_expert_used, n_tokens]
-@@ -54,6 +56,11 @@ public:
+@@ -38,6 +40,11 @@ enum llama_moe_cache_scale {
+ 
+ // keeps recently and repeatedly used experts of host-resident MoE layers in a device buffer
+ // each layer has a slot map in host memory: when the scheduler copies it to the device, the copy callback uploads the missing experts
++// NØNOS fast prompt reads: uploads byte ranges of host experts src into dst with parallel direct reads from the model
++// file instead of copying them out of the memory map. Returns false, having read nothing, if dst is not CPU-writable
++// memory or src is not mapped from a file; the caller then copies the ranges itself. Synchronizes backend first.
++bool llama_moe_fast_upload(ggml_backend_t backend, const ggml_tensor * src, ggml_tensor * dst, const std::vector<std::pair<size_t, size_t>> & ranges);
++
+ class llama_moe_cache {
+ public:
+     // backends are all the backends of the context, each GPU gets its own cache of the given size for the layers assigned to it
+@@ -54,6 +61,11 @@ public:
      //    returns no slots if the layer does not read its experts from the cache for this ubatch
      llama_moe_cache_lookup build_lookup(const llm_graph_context & g, const llama_moe_cache_layer & layer, ggml_tensor * selected_experts) const;
  

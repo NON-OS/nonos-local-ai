@@ -1,0 +1,5 @@
+{"ub": 8, "thermal": 0, "ttft_515": 20.1, "pp_515": 25.8, "ttft_2052": 80.1, "pp_2052": 25.7, "decode": 14.72, "thermal_end": 0}
+{"ub": 1024, "thermal": 2, "ttft_515": 9.3, "pp_515": 55.8, "ttft_2052": 28.2, "pp_2052": 72.9, "decode": 9.38, "thermal_end": 2}
+{"ub": 2048, "thermal": 2, "ttft_515": 11.4, "pp_515": 45.5, "ttft_2052": 26.9, "pp_2052": 76.9, "decode": 9.59, "thermal_end": 2}
+
+{"ub": 512, "thermal": 2, "ttft_515": 10.0, "pp_515": 52.1, "ttft_2052": 37.6, "pp_2052": 54.8, "decode": 10.45, "thermal_end": 2}
