@@ -14,7 +14,7 @@ from backend import BACKEND
 from checkpoints import Checkpoints
 from context import fit, model_ctx, result_cap
 from config import MODELS, SANDBOX, log, receipt
-from prompts import AGENT_SYSTEM, LAST_STEPS, NUDGE, OUT_OF_STEPS, TOOLS, calls_in_text
+from prompts import AGENT_SYSTEM, LAST_STEPS, NUDGE, OUT_OF_STEPS, SMALL_TALK, SMALL_TALK_REPLY, TOOLS, calls_in_text
 from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
 from sandbox import _LOCAL, NET_MODES, fresh_folder, project_folder, seatbelt_profile
 from signing import SIGNER, model_record, sign_receipt
@@ -37,6 +37,13 @@ class Agent:
 
     def start(self, task: str, model: str, *, auto: bool = False, max_steps: int = 40, folder: str = "",
               net: str = "off") -> str:
+        if SMALL_TALK.match(task):        # "hey" is not a job: answer, no folder, no model, no tools
+            SANDBOX.mkdir(parents=True, exist_ok=True)
+            job = self.new_job(task, model, auto, SANDBOX, net)
+            self.emit(job, "final", text=SMALL_TALK_REPLY)
+            job["done"] = True
+            self.emit(job, "done")
+            return job["id"]
         work = project_folder(folder) if folder else fresh_folder(task)
         cutoff = time.time() - 3600
         for jid in [j for j, v in self.jobs.items() if v["done"] and v["events"] and v["events"][-1]["t"] < cutoff]:

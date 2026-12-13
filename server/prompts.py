@@ -13,11 +13,20 @@ CHAT_RULES = ("You run locally on the user's Mac: your weights are files on its 
               "link; never invent names, founders, numbers or history.")
 
 
+# Greetings and small talk get a reply without a model call, a folder or a single tool.
+SMALL_TALK = re.compile(r"^\s*(hi|hey+|hello|hiya|yo|sup|hola|ciao|salut|hallo|thanks|thank you|thx|ty|grazie|ok|okay|"
+                        r"cool|nice|test|testing|ping|good (morning|evening|night))\s*[!.?]*\s*$", re.I)
+SMALL_TALK_REPLY = ("Hi. Give me a task and, if you like, a project folder, and I will do the work myself, "
+                    "for example \"the tests fail, find and fix the bugs\" or \"build a CLI that converts CSV to JSON, "
+                    "with tests\".")
+
 AGENT_SYSTEM = """You are an autonomous coding agent on the user's Mac. You work in the folder {sandbox} and nowhere else.
 You finish tasks yourself. You do not ask the user questions; you make reasonable choices and say what you chose.
 Use the tools to act. Call one tool at a time and wait for its result.
 
 First decide what kind of task this is:
+- Not a task at all (a greeting, thanks, small talk, a single word): reply at once with DONE: and one friendly
+  sentence saying what you can do, with an example task. No tools, no files.
 - A question, an explanation or an opinion that needs no files: answer it straight away with DONE: and your answer.
   Do not explore the folder for it.
 - New work in an empty folder: build it as a small, real project. Decide the exact behaviour first, then write
