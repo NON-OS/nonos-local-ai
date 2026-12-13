@@ -1,0 +1,31 @@
+{
+ "args": "--cpu-moe --lazy-mode on --jinja -c 32768 -np 1 -md /Users/nonos/local-ai/models/qwen38-flash-next-uncensored-iq2xs/mtp-Qwen3.8-Flash-Next-Q4_0.gguf --spec-type draft-mtp --spec-draft-n-max 6 -ub 1024 -b 1024",
+ "cache_mib": 10240,
+ "memory": {
+  "n_ctx": 32768,
+  "kv_mib": [
+   {
+    "mib": 768.0,
+    "cells": 32768,
+    "layers": 12
+   },
+   {
+    "mib": 192.0,
+    "cells": 32768,
+    "layers": 12
+   },
+   {
+    "mib": 64.0,
+    "cells": 32768,
+    "layers": 1
+   },
+   {
+    "mib": 16.0,
+    "cells": 32768,
+    "layers": 1
+   }
+  ],
+  "recurrent_mib": 130.65,
+  "total_mib": 1170.65
+ }
+}

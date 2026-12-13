@@ -20,3 +20,11 @@ Correction: the line above counts the attention KV cache only. The engine also k
   llama_memory_recurrent: size = 491.62 MiB (4 cells, 48 layers, 4 seqs)                                     (fixed, not per token; that run had 4 slots)
 No log yet prints the sizes at 32K. scripts/bench_engine.py now runs the engine at -lv 4 and saves these lines
 in its result as "memory", so the next run measures them.
+
+Measured at 32K (context-32k.log and context-32k.json: the 180B loaded once with server/models.json's
+own arguments at -lv 4, no request sent, stopped after /health answered):
+  llama_kv_cache: 768.00 MiB (32768 cells, 12 layers)   attention, main model
+  llama_kv_cache: 192.00 MiB (32768 cells, 12 layers)   indexer, main model
+  llama_kv_cache:  64.00 MiB and 16.00 MiB (1 layer)     MTP head
+  llama_memory_recurrent: 130.65 MiB (1 slot)            fixed
+  total 1170.65 MiB = 1.14 GiB
