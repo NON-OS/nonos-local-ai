@@ -14,7 +14,7 @@ from backend import BACKEND
 from checkpoints import Checkpoints
 from context import fit, model_ctx, result_cap
 from config import MODELS, SANDBOX, log, receipt
-from prompts import AGENT_SYSTEM, LAST_STEPS, NUDGE, OUT_OF_STEPS, SMALL_TALK, SMALL_TALK_REPLY, TOOLS, calls_in_text
+from prompts import AGENT_SYSTEM, LAST_STEPS, NUDGE, OUT_OF_STEPS, REVIEW, SMALL_TALK, SMALL_TALK_REPLY, TOOLS, calls_in_text
 from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
 from sandbox import _LOCAL, NET_MODES, fresh_folder, project_folder, seatbelt_profile
 from signing import SIGNER, model_record, sign_receipt
@@ -35,7 +35,7 @@ class Agent:
         self.jobs[jid] = job
         return job
 
-    def start(self, task: str, model: str, *, auto: bool = False, max_steps: int = 40, folder: str = "",
+    def start(self, task: str, model: str, *, auto: bool = False, max_steps: int = 60, folder: str = "",
               net: str = "off") -> str:
         if SMALL_TALK.match(task):        # "hey" is not a job: answer, no folder, no model, no tools
             SANDBOX.mkdir(parents=True, exist_ok=True)
@@ -130,6 +130,12 @@ class Agent:
                 else:
                     msgs.append({"role": "assistant", "content": reply})
                 if not calls:
+                    wrote = any(t.get("tool") in ("write_file", "edit_file") for t in job["trace"])
+                    if "DONE:" in reply and wrote and not job.get("reviewed") and step <= max_steps - 4:
+                        job["reviewed"] = True          # one review pass before handing over
+                        self.emit(job, "review")
+                        msgs.append({"role": "user", "content": REVIEW})
+                        continue
                     if "DONE:" in reply or nudges >= 3:
                         self.emit(job, "final", text=reply.split("DONE:", 1)[-1].strip() if "DONE:" in reply else reply)
                         break

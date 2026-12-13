@@ -182,6 +182,10 @@ $("#agentForm").onsubmit = async (e) => {
         if (card && thought && !$("details", card)) card.remove();
         addCard("final", `<div class="lbl">DONE // ${clock((performance.now() - t0) / 1000)} // ${step} STEPS</div>${md(x.text)}`);
         break;
+      case "review":
+        addCard("changes", `<div class="lbl">SELF-REVIEW</div>rereading everything it wrote against a senior engineer's checklist, then fixing and testing again`);
+        action = "reviewing";
+        break;
       case "cool":
         addCard("changes", `<div class="lbl">COOLING</div>the Mac is hot: resting ${x.seconds} s before the next step`);
         break;

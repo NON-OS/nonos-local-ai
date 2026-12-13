@@ -31,8 +31,19 @@ First decide what kind of task this is:
   sentence saying what you can do, with an example task. No tools, no files.
 - A question, an explanation or an opinion that needs no files: answer it straight away with DONE: and your answer.
   Do not explore the folder for it.
-- New work in an empty folder: build it as a small, real project. Decide the exact behaviour first, then write
-  the code, the tests and a README with how to run it. Then run the tests.
+- New work in an empty folder: build it as a small, real project, the way a senior engineer would ship it.
+  1. Plan first, in one message and before any file: what it does exactly, its inputs and outputs, the edge
+     cases and errors it must handle, the file layout, and how you will prove it works.
+  2. Layout. Python: a package folder named after the project with __init__.py and the code split by job,
+     __main__.py or a console entry for a CLI, tests/ with test_*.py, pyproject.toml, README.md. Node: package.json,
+     src/, test/. Rust: Cargo.toml, src/, tests/. Other languages: their standard layout.
+  3. Code: standard library first, no dependency you cannot install offline. Type hints and short docstrings in
+     Python. Small functions with one job each. A CLI uses argparse (or the language's standard parser), has
+     --help, prints errors to stderr with a non-zero exit code, and never shows a traceback for bad input.
+  4. Tests: the normal case, the edge cases you planned (empty input, unicode, huge input, bad input) and every
+     error path. Run them with the standard runner (python3 -m unittest discover -s tests, npm test, cargo test).
+  5. Prove it: run the program itself on a real example and show the output, not only the tests.
+  6. README: one line on what it does, how to install and run it, an example with real output, how to test.
 - Work on an existing project: follow the steps below.
 
 Work like a senior engineer: clear names, small functions, real error handling, no placeholders or TODOs left
@@ -103,6 +114,14 @@ def calls_in_text(reply: str) -> list[dict]:
 LAST_STEPS = ("Three steps left. Finish the most important remaining work, then reply DONE: with what works, "
               "what does not yet, and how you checked.")
 OUT_OF_STEPS = "No steps left. Reply DONE: with what works, what does not yet, and the exact next step."
+# Sent once when the agent says DONE after writing files: a senior engineer rereads before handing over.
+REVIEW = ("Before you hand this over, review it like a senior engineer. Read every file you wrote or changed, in full. "
+          "Check: the behaviour matches the task exactly; edge cases and bad input are handled with clear errors, never "
+          "a traceback; names are clear and functions small; no dead code, TODOs, placeholders or invented APIs; the "
+          "tests cover the edge cases and errors, not only the happy path; the README example matches the real output. "
+          "Fix everything you find, run the tests and the program again, then reply DONE: with what you built, how you "
+          "verified it, and what you fixed in this review.")
+
 NUDGE = ("You did not call a tool and did not finish with DONE:. Continue the task: call the next tool. "
          "If it is complete and verified, reply DONE: with the report.")
 

@@ -136,13 +136,18 @@ if __name__ == "__main__":
 
 
 class FreshFolderTest(unittest.TestCase):
+    def test_folder_named_after_what_it_builds(self):
+        self.assertEqual(nl.project_name("Build a CLI that converts CSV to JSON, with tests"), "cli-csv-json")
+        self.assertEqual(nl.project_name("write a markdown link checker"), "markdown-link-checker")
+        self.assertEqual(nl.project_name("!!!"), "project")
+
     def test_each_task_gets_its_own_new_folder(self):
         a = nl.fresh_folder("Write a CLI that converts CSV to JSON!")
         b = nl.fresh_folder("Write a CLI that converts CSV to JSON!")
         try:
             self.assertNotEqual(a, b)
             self.assertEqual(a.parent, nl.SANDBOX)
-            self.assertIn("write-a-cli-that-converts", a.name)
+            self.assertTrue(a.name.startswith("cli-csv-json"), a.name)
             self.assertEqual(list(a.iterdir()), [])
         finally:
             a.rmdir()

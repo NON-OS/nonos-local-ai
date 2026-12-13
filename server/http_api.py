@@ -161,7 +161,7 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
                 if net not in NET_MODES:
                     return self._json({"error": f"net must be one of {list(NET_MODES)}"}, 400)
                 jid = AGENT.start(body["task"], body.get("model", DEFAULT_MODEL), auto=bool(body.get("auto")),
-                                  max_steps=int(body.get("max_steps", 40)), folder=body.get("folder", "").strip(),
+                                  max_steps=int(body.get("max_steps", 60)), folder=body.get("folder", "").strip(),
                                   net=net)
                 return self._json({"id": jid, "folder": str(AGENT.jobs[jid]["root"])})
             if path == "/api/agent/undo":

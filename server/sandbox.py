@@ -6,7 +6,6 @@ from __future__ import annotations
 import os
 import re
 import threading
-import time
 from pathlib import Path
 
 from config import FORBIDDEN_PATHS, SANDBOX
@@ -35,12 +34,30 @@ def project_folder(p: str) -> Path:
     return path
 
 
+# words that say what to do rather than what it is: left out of a project's folder name
+_FILLER = frozenset({"a", "an", "the", "this", "that", "these", "those", "it", "its", "my", "your", "our", "their",
+    "me", "us", "you", "i", "we", "to", "for", "of", "in", "on", "at", "by", "with", "without", "from", "into",
+    "onto", "and", "or", "but", "so", "as", "is", "are", "be", "been", "was", "were", "do", "does", "make",
+    "makes", "build", "builds", "create", "creates", "write", "writes", "implement", "implements", "add", "adds",
+    "new", "simple", "small", "tiny", "quick", "basic", "little", "please", "just", "some", "can", "could",
+    "would", "should", "will", "which", "who", "what", "how", "when", "where", "why", "using", "use", "uses",
+    "via", "then", "also", "tests", "test", "unittest", "pytest", "code", "program", "script", "tool", "project",
+    "app", "application", "file", "files", "function", "functions", "class", "one", "two", "three", "all", "every",
+    "each", "converts", "convert", "converting", "turns", "turn", "takes", "take", "prints", "print", "reads",
+    "read", "run", "runs"})
+
+
+def project_name(task: str) -> str:
+    """A short name for what the task is about: "Build a CLI that converts CSV to JSON, with tests" -> cli-csv-json."""
+    words = [w for w in re.findall(r"[a-z0-9]+", task.lower()) if w not in _FILLER and len(w) > 1]
+    return "-".join(list(dict.fromkeys(words))[:3])[:40].strip("-") or "project"
+
+
 def fresh_folder(task: str) -> Path:
-    """A new, empty folder for a task given without a project: workspace/<date>-<first words of the task>.
-    Every task starts clean, so one job never wanders into what an earlier job left behind."""
-    words = re.findall(r"[a-z0-9]+", task.lower())[:5]
-    slug = "-".join(words)[:48].strip("-") or "task"
-    base = SANDBOX / f"{time.strftime('%Y%m%d-%H%M%S')}-{slug}"
+    """A new, empty folder for a task given without a project, named after what it builds:
+    workspace/cli-csv-json, then cli-csv-json-2 and so on. Every task starts clean, so one job never
+    wanders into what an earlier job left behind."""
+    base = SANDBOX / project_name(task)
     path, n = base, 2
     while path.exists():
         path, n = Path(f"{base}-{n}"), n + 1
