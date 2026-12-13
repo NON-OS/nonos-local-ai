@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import glob
 import json
+import re
 import os
 import signal
 import socket
@@ -18,6 +19,27 @@ from engine import engine_binary, moe_cache_mib, warm_up
 from sysinfo import footprint_gb, memory, other_model_servers  # noqa: F401  memory is re-exported
 from config import BACKEND_PORT, HOME, HOST, MODELS, log, receipt
 
+
+
+class ContextOverflow(RuntimeError):
+    """The request is longer than the model's context. The model is fine: trim the conversation and ask again."""
+
+    def __init__(self, msg: str, n_prompt: int = 0, n_ctx: int = 0):
+        super().__init__(msg)
+        self.n_prompt, self.n_ctx = n_prompt, n_ctx
+
+
+def context_overflow(err) -> ContextOverflow | None:
+    """llama-server's refusal of an over-long request, as {"type": "exceed_context_size_error", ...} or its message."""
+    if not isinstance(err, dict):
+        err = {"message": str(err)}
+    msg = str(err.get("message", ""))
+    if err.get("type") != "exceed_context_size_error" and "exceeds the available context size" not in msg:
+        return None
+    nums = [int(x) for x in re.findall(r"\((\d+) tokens\)", msg)]
+    n_prompt = int(err.get("n_prompt_tokens") or (nums[0] if nums else 0))
+    n_ctx = int(err.get("n_ctx") or (nums[1] if len(nums) > 1 else 0))
+    return ContextOverflow(msg, n_prompt, n_ctx)
 
 class Backend:
     """The one model process. Loading another stops this one first."""
@@ -181,7 +203,17 @@ class Backend:
         t0, n, measured = time.time(), 0, 0.0
         self.last_net = None
         calls: dict[int, dict] = {}
-        with urllib.request.urlopen(req, timeout=1800) as r:
+        try:
+            resp = urllib.request.urlopen(req, timeout=1800)
+        except urllib.error.HTTPError as e:
+            try:
+                err = json.loads(e.read().decode("utf-8", "replace")).get("error", {})
+            except ValueError:
+                err = {}
+            if (over := context_overflow(err)) is not None:
+                raise over from None
+            raise
+        with resp as r:
             for raw in r:
                 self.last_used = time.time()
                 if stop_flag is not None and stop_flag.is_set():
@@ -235,11 +267,29 @@ class Backend:
         """The model process answered with an error mid-stream, usually out of GPU memory
         because something else holds it. Mark it broken so the next question restarts it,
         and tell the user instead of showing an empty answer."""
+        if (over := context_overflow(err)) is not None:
+            raise over
         msg = err.get("message", str(err)) if isinstance(err, dict) else str(err)
         self.state, self.error = "error", f"the model failed: {msg}"
         log(self.error)
         threading.Thread(target=self.stop, daemon=True).start()
         raise RuntimeError(f"{self.error}. Close other heavy apps; the next question restarts the model.")
+
+    def count_tokens(self, key: str, messages: list[dict], tools: list | None = None) -> int | None:
+        """The exact prompt length of a chat request: the engine renders its chat template with the tools, then
+        tokenizes it. None if the model is not loaded or the engine cannot say."""
+        if self.model != key or self.state != "ready":
+            return None
+        try:
+            body = {"messages": messages, **({"tools": tools} if tools else {})}
+            req = urllib.request.Request(f"http://{HOST}:{BACKEND_PORT}/apply-template", data=json.dumps(body).encode(),
+                                         headers={"content-type": "application/json"})
+            prompt = json.load(urllib.request.urlopen(req, timeout=60))["prompt"]
+            req = urllib.request.Request(f"http://{HOST}:{BACKEND_PORT}/tokenize", data=json.dumps({"content": prompt}).encode(),
+                                         headers={"content-type": "application/json"})
+            return len(json.load(urllib.request.urlopen(req, timeout=60))["tokens"])
+        except Exception:
+            return None
 
     def complete(self, key: str, messages: list[dict], **kw) -> str:
         return "".join(p for kind, p in self.stream(key, messages, **kw) if kind == "text")

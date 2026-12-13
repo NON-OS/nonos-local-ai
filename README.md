@@ -58,7 +58,7 @@ Measured on an Apple M5 with 24 GB (MacBook Air), macOS 26.6, on the charger. Sp
 |---|---:|---:|:---:|---|
 | **Qwen4 35B-A3B Uncensored** (AtomicChat IQ2_XS + MTP) | 12.4 GB | **40 to 47 tok/s** | yes | the agent, code, reasoning |
 | **DeepSeek V4 Pro → Qwen3.5 9B** (heretic, Q6_K) | ~8 GB | **17 tok/s** | yes | fast answers, council drafts |
-| **Qwen3.8 Flash-Next 180B** (GSQ-RCO IQ2_XS, abliterated) on the NØNOS engine | 11 GB of 68 GB | **16 to 18 tok/s** cool, 9 to 11 hot, edits **19**, prompt 23 to 33 | yes | hard questions, long answers, the agent |
+| **Qwen3.8 Flash-Next 180B** (GSQ-RCO IQ2_XS, abliterated) on the NØNOS engine | 11 GB of 68 GB | **16 to 18 tok/s** cool, 9 to 11 hot, edits **19**, prompt **73** | yes | hard questions, long answers, the agent |
 
 The 35B keeps its 11.5 GB lookup table on the SSD and reads only the rows it needs, so it fits in 24 GB. Qwen4's own multi-token prediction heads draft two tokens ahead, which took it from 37.9 to 47.1 tok/s in our runs.
 
@@ -74,18 +74,18 @@ We measured that path on the M5's SSD: 16 KB page faults, one at a time, give 0.
 |---|---:|---:|---:|
 | llama.cpp 1.1.1 release | 3.6 to 5.1 tok/s | | 2.5 tok/s |
 | llama.cpp master, 13 December 2026 (its own expert cache) | 14.8 tok/s (13.2 to 16.0) | 8.5 tok/s | |
-| NØNOS engine | **16.9 tok/s** (15.9 to 17.8) | **10.2 tok/s** | 23 to 33 tok/s |
+| NØNOS engine | **16.9 tok/s** (15.9 to 17.8) | **10.2 tok/s** | **73 tok/s**, 28 s to the first token of 2052 |
 
 The master and NØNOS rows come from two rounds run in turn on one Mac, each started cool, with a 10 GB cache and the same MTP drafts: six short answers and two long ones per engine. A fanless MacBook Air heats within a minute of writing, so the 1000-token answers and anything after the first minute run slower. After ten minutes of nonstop writing it holds 8.6 to 10.9 tok/s at 13 to 16 W. At the start it draws about 22 W, 2 joules per token for the whole Mac.
 
-Six things took it from 3.6 to 16 to 18 on prose, 19 on code edits and 23 to 33 on prompt reading, each measured on its own:
+Six things took it from 3.6 to 16 to 18 on prose, 19 on code edits, and from 2.5 to 73 on prompt reading, each measured on its own:
 
 1. **Parallel direct reads.** The fill reads missed experts at about 4.2 GB/s instead of 0.22, which took writing to 10.5 to 11.8 tok/s.
 2. **A bigger expert cache, without Metal residency sets.** Going from a 6 GB to a 9 to 10 GB cache lifts the hit rate from 87% to 93%. With the same 9 GB cache, turning residency sets off took writing from 10.7 to 11.0 tok/s to 12.9 to 13.4. At 12 GB it drops back to 12 tok/s and at 14 GB the Mac swaps, so on 24 GB the cache is 10 GB; other Macs get theirs from their own RAM.
 3. **The model's own MTP head drafts two tokens ahead**, and the 180B checks both in one pass: 16.1 to 16.4 tok/s, four runs out of four on the charger, temperature 0. With the chat's normal sampling (temperature 0.6) fewer drafts land and it writes at 13 to 15 tok/s.
 4. **Split-phase experts.** When a layer's router picks its experts, the GPU computes the ones already in the cache while the SSD reads the missing ones, then computes those. Before, the GPU sat idle for every read. Each part reads the other's experts as zero, so the answers are bit-identical (checked by hash on every run): 16.8 to 18.3 tok/s on the same prompt. `LLAMA_MOE_SPLIT=0` turns it off.
 5. **Draft settings per request.** Upstream llama.cpp ignores the draft length a request asks for, so one server drafted the same for chat and for code. The patch turns per-request length and confidence cutoff back on. Chat drafts three tokens ahead. The agent drafts six with a 0.7 cutoff, because an edited file repeats the file it just read and 99% of its drafts land: code edits went from 14.4 to **19.2 tok/s**, with the same answers, in three rounds run in turn on one server on a hot Mac. A cutoff does not help prose: it dropped a quarter of the drafts without making the answer faster.
-6. **Small prompt chunks.** llama.cpp reads a prompt in chunks of 512 tokens, and for any chunk of 32 tokens or more it copies every expert of a layer to the GPU, all 512 of them. On a model whose experts live on the SSD, that is most of the model per chunk. Chunks of 8 tokens go through the expert cache instead and read only the experts their tokens use: a 1383-token prompt in 42 s instead of 86 s (33 tok/s), and the agent rereads its prompt at every step. Chunks must stay larger than the draft length plus one, which is why drafts stop at four.
+6. **Big prompt chunks, read straight from the SSD.** A chunk of many tokens uses nearly every expert of a layer, so llama.cpp copies them all to the GPU, out of the memory-mapped model: on a model bigger than RAM that is a chain of 16 KB page faults at 0.2 GB/s. With 64-token chunks a prompt read at 3.9 tok/s. The engine had worked around it by reading prompts 8 tokens at a time through the expert cache, 26 tok/s. Now the copy for a big chunk is a set of parallel direct reads from the model file, the same reads the cache uses, so every expert is read once per 1024-token chunk at SSD speed: a 2052-token prompt went from 80 s to the first token to **28 s**, 26 to **73 tok/s**, measured on a hot Mac; generation speed did not change.
 
 **Cache-aware routing, off by default.** The router picks 10 of 512 experts per token, and many picks are close calls. With `LLAMA_MOE_ROUTE_BIAS=0.25` the engine scores experts already in the cache 25% higher before the pick, so a close call goes to an expert it already holds. The weights the chosen experts get stay unbiased. Measured on 4,096 tokens of text against the unbiased model, and in sessions run in turn on one Mac:
 
@@ -164,6 +164,10 @@ nonos-local               # opens http://127.0.0.1:7777
 **Council.** The drafter writes, the dashboard unloads it, loads the judge, and the judge writes the final answer from the request and the draft. Slow because of the swap, and better than either model alone on questions with a right answer.
 
 **Agent.** Give it a task and a project folder. It maps the project, reads, edits with exact replacements, runs the tests and fixes what fails. For new work it plans first, then builds a real project: a package named after the task, a `tests/` folder, a CLI with clear errors and exit codes, a README with real output. Before it reports DONE it rereads everything it wrote against a senior engineer's checklist, fixes what it finds and tests again. Each step shows live: what it is doing, the diff, the command output. **no asking** lets it work alone; the moment it reads anything from the web, or text that looks like an instruction, it asks you again for every command and edit. **undo** puts the folder back as it was. KILL ends it mid-step.
+
+**Skills.** The agent loads a method when a task calls for one: a security audit of source code that only reports what it proves with a test, code review, checking third-party code before it runs, finding the bug a patch fixed, static triage of a binary with the tools on your Mac, debugging to the root cause, tests that catch bugs, measured performance work, and evidence for every claim in a report. Only their names sit in its instructions, so a long method costs context only in the jobs that use it. Add your own as `~/local-ai/skills/<name>/SKILL.md`: a `name`, a one-line `description` of when to use it, then the method.
+
+**Long jobs.** The 180B now has 32K tokens of context (it costs 0.6 GB: only 12 of its 48 layers keep a KV cache). Near the limit the agent asks the engine for the exact length of the next request and trims old tool output to fit; if the engine still refuses, it trims to what the engine counted and asks again. A long job no longer ends with "exceeds the available context size", and the model is never restarted for it.
 
 Real runs. "Build a CLI that converts CSV to JSON, with tests" on the 35B: a `csv2json` package with 27 tests, verified on a real file, and a self-review that fixed a broken build setting and a crash on non-UTF-8 input, in 7 minutes. "The tests fail, find and fix the bugs": Qwen4 35B fixed six bugs in 9 steps and 37 seconds. Qwen3.8 180B found the three bugs in a token-bucket rate limiter in 2 minutes without touching the tests. Every test passing in both.
 

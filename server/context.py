@@ -47,17 +47,19 @@ def fit(msgs: list[dict], ctx: int, tools_tokens: int = 1200) -> int:
     read everything after that message again: on the 180B, 5000 tokens at 25 tok/s, over three
     minutes. Shrinking a little at every step would pay that at every step; this pays it once and
     leaves room for several steps that only append."""
-    budget = ctx - REPLY_ROOM - tools_tokens
+    limit = budget = ctx - REPLY_ROOM - tools_tokens
     if tokens(msgs) <= budget:
         return 0
     budget = int(budget * REFIT)
     shrunk = 0
-    # 1. oldest results shrink to head and tail; 2. then the recent ones, never the newest;
-    # 3. then the oldest drop to a one-line stub: the model still sees which tool ran and when
-    stages = ((msgs[2:-KEEP_LAST], shrink), (msgs[2:-1], shrink), (msgs[2:-1], _stub))
-    for window, cut in stages:                          # [0] system prompt, [1] the task
+    # 1. oldest results shrink to head and tail; 2. then the recent ones, not yet the newest;
+    # 3. then the older ones drop to a one-line stub: the model still sees which tool ran and when;
+    # 4. last, the newest result shrinks to head and tail too, rather than the request being refused
+    stages = ((msgs[2:-KEEP_LAST], shrink, budget), (msgs[2:-1], shrink, budget), (msgs[2:-1], _stub, budget),
+              (msgs[2:], shrink, limit))
+    for window, cut, goal in stages:                    # [0] system prompt, [1] the task
         for m in window:
-            if tokens(msgs) <= budget:
+            if tokens(msgs) <= goal:
                 return shrunk
             text = str(m.get("content", ""))
             if m.get("role") == "tool" and not text.startswith(STUB):
@@ -78,3 +80,33 @@ def _stub(text: str) -> str:
 def result_cap(ctx: int, most: int = 20000) -> int:
     """Characters one tool result may hold: a third of the context, so a single result can never fill it."""
     return min(most, int(ctx * CHARS_PER_TOKEN / 3))
+
+
+def shrink_budget(budget_ctx: int, over, ctx: int) -> int:
+    """The context to fit against after the server refused a request as too long.
+
+    fit() estimated the request at or under budget_ctx, but the server counted over.n_prompt tokens against
+    a context of over.n_ctx. Scale the budget by how far the estimate was off, with 10% more margin, and
+    never below a quarter of the real context."""
+    n_ctx = over.n_ctx or ctx
+    if over.n_prompt <= 0:
+        return max(ctx // 4, int(budget_ctx * 0.7))
+    return max(ctx // 4, min(int(budget_ctx * 0.7), int(budget_ctx * n_ctx / over.n_prompt * 0.9)))
+
+
+NEAR = 0.7   # past this share of the budget, the estimate is checked against the engine's exact count
+
+
+def calibrated(msgs: list[dict], ctx: int, count) -> int:
+    """The context to fit against, corrected by the engine's exact token count once the conversation nears the limit.
+
+    tokens() estimates from characters, and code, logs and the chat template can run denser than it assumes.
+    count(msgs) returns the exact length of the rendered request, or None. If the estimate is low by some
+    factor, the context fit() sees shrinks by the same factor, so its trimming lands where the server counts."""
+    est = tokens(msgs)
+    if est < NEAR * ctx:
+        return ctx
+    exact = count(msgs)
+    if not exact or exact <= est:
+        return ctx
+    return max(ctx // 4, int(ctx * est / exact))

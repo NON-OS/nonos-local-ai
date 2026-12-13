@@ -10,9 +10,10 @@ import uuid
 from pathlib import Path
 
 import power
-from backend import BACKEND
+import skills
+from backend import BACKEND, ContextOverflow
 from checkpoints import Checkpoints
-from context import fit, model_ctx, result_cap
+from context import calibrated, fit, model_ctx, result_cap, shrink_budget
 from config import MODELS, SANDBOX, log, receipt
 from prompts import AGENT_SYSTEM, LAST_STEPS, NUDGE, OUT_OF_STEPS, REVIEW, SMALL_TALK, SMALL_TALK_REPLY, TOOLS, calls_in_text
 from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
@@ -122,7 +123,8 @@ class Agent:
         cps = Checkpoints(job["root"])
         job["start_commit"] = start_commit = cps.snap("agent start: " + job["task"][:60])
         ctx = model_ctx(MODELS.get(job["model"], {}))
-        msgs = [{"role": "system", "content": AGENT_SYSTEM.format(sandbox=job["root"])},
+        budget_ctx = ctx   # lowered when the server counts more tokens than fit() estimated
+        msgs = [{"role": "system", "content": AGENT_SYSTEM.format(sandbox=job["root"], skills=skills.catalog())},
                 {"role": "user", "content": followup(job["task"], job.get("prior"))}]
         nudges = 0
         # with the internet off the web tool is not even offered; run_tool refuses it as well
@@ -140,19 +142,30 @@ class Agent:
                     if job["stop"].wait(rest):
                         continue
                 self.emit(job, "step", n=step)
-                fit(msgs, ctx)
                 if step == max_steps - 2:
                     msgs.append({"role": "user", "content": LAST_STEPS})
                 reply, native = "", []
-                for kind, piece in BACKEND.stream(job["model"], msgs, max_tokens=4096, temperature=0.2,
-                                                  stop_flag=job["stop"], tools=tools, think=False,
-                                                  purpose="agent"):
-                    if kind == "tool_calls":
-                        native = piece
-                        continue
-                    if kind == "text":
-                        reply += piece
-                    self.emit(job, "token", part="tool" if kind == "tool_delta" else kind, text=piece)
+                # the token count in fit() is an estimate; the server counts exactly. If it refuses the request as too
+                # long, budget against what it counted and ask again, instead of ending the job
+                for attempt in range(4):
+                    fit(msgs, calibrated(msgs, budget_ctx, lambda m: BACKEND.count_tokens(job["model"], m, tools)))
+                    try:
+                        for kind, piece in BACKEND.stream(job["model"], msgs, max_tokens=4096, temperature=0.2,
+                                                          stop_flag=job["stop"], tools=tools, think=False,
+                                                          purpose="agent"):
+                            if kind == "tool_calls":
+                                native = piece
+                                continue
+                            if kind == "text":
+                                reply += piece
+                            self.emit(job, "token", part="tool" if kind == "tool_delta" else kind, text=piece)
+                        break
+                    except ContextOverflow as over:
+                        if attempt == 3 or reply or native:
+                            raise
+                        budget_ctx = shrink_budget(budget_ctx, over, ctx)
+                        log(f"agent {job['id']}: {over.n_prompt} tokens over a {over.n_ctx} context; trimming to {budget_ctx}")
+                        self.emit(job, "trim", tokens=over.n_prompt, context=over.n_ctx)
                 if BACKEND.last_net:
                     job["nets"].append(BACKEND.last_net)
                 calls = native or calls_in_text(reply)
@@ -184,6 +197,15 @@ class Agent:
                     msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": f"ERROR: arguments are not valid JSON ({e})."})
                     continue
                 self.emit(job, "tool", name=name, args=args)
+                if name == "skill":
+                    # the user's and NØNOS LOCAL's own instructions: given as instructions, never fenced or tainting
+                    text = skills.get(str(args.get("name", "")))
+                    self.emit(job, "result", name=name, text=text[:400])
+                    job["trace"].append({"step": step, "tool": name, "args": args, "decision": "no approval needed",
+                                         "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "tainted": job["tainted"],
+                                         "output_sha256": receipt.sha256_text(text) if receipt else ""})
+                    msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": text})
+                    continue
                 stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                 decision = "no approval needed"
                 if name in NEEDS_APPROVAL:
