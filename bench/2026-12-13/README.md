@@ -14,3 +14,12 @@ the model's MTP head as drafter, temperature 0, seed 7. Each `.log` is the serve
 
 Watts are the whole Mac's, from the battery controller (no sudo). The 16 GB-class run keeps this Mac's 24 GB
 of RAM for everything but the cache, so a real 16 GB Mac would be slower.
+
+## routing/: cache-aware routing
+
+| Files | What |
+|---|---|
+| `q-*.log` | llama-perplexity with `--kl-divergence` on 4,096 tokens of this repo's docs: δ 0 is the base, then 0.1, 0.25, 0.5, 1 |
+| `speed2.out` | llama.cpp master with the split-phase port and routing: δ 0, 0.25 and 0.5 in turn, tok/s and cache hit rate |
+| `engine.out`, `engine-*.log` | the NØNOS engine, δ 0 and 0.25 in turn, eight sessions, the dashboard's flags |
+| `*.py`, `*.sh` | the scripts that ran them |

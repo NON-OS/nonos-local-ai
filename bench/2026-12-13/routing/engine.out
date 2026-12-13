@@ -1,0 +1,17 @@
+{"delta": 0.0, "round": "1", "rep": 1, "tok_s": 15.45, "accepted": 235, "draft": 442, "sha": "43ab73685c61419c", "thermal": 0, "hit_rate": null}
+{"delta": 0.0, "round": "1", "rep": 2, "tok_s": 19.29, "accepted": 235, "draft": 442, "sha": "43ab73685c61419c", "thermal": 0, "hit_rate": null}
+{"delta": 0.25, "round": "2", "rep": 1, "tok_s": 14.37, "accepted": 237, "draft": 437, "sha": "e4f7adc3411f43fd", "thermal": 2, "hit_rate": null}
+{"delta": 0.25, "round": "2", "rep": 2, "tok_s": 12.69, "accepted": 235, "draft": 442, "sha": "305511601f796a85", "thermal": 2, "hit_rate": null}
+{"delta": 0.0, "round": "3", "rep": 1, "tok_s": 9.65, "accepted": 235, "draft": 442, "sha": "43ab73685c61419c", "thermal": 2, "hit_rate": null}
+{"delta": 0.0, "round": "3", "rep": 2, "tok_s": 10.94, "accepted": 235, "draft": 442, "sha": "43ab73685c61419c", "thermal": 2, "hit_rate": null}
+{"delta": 0.25, "round": "4", "rep": 1, "tok_s": 9.99, "accepted": 237, "draft": 437, "sha": "e4f7adc3411f43fd", "thermal": 2, "hit_rate": null}
+{"delta": 0.25, "round": "4", "rep": 2, "tok_s": 10.48, "accepted": 235, "draft": 442, "sha": "305511601f796a85", "thermal": 2, "hit_rate": null}
+{"delta": 0.0, "round": "5", "rep": 1, "tok_s": 9.53, "accepted": 235, "draft": 442, "sha": "43ab73685c61419c", "thermal": 2, "hit_rate": null}
+{"delta": 0.0, "round": "5", "rep": 2, "tok_s": 10.4, "accepted": 235, "draft": 442, "sha": "43ab73685c61419c", "thermal": 2, "hit_rate": null}
+{"delta": 0.25, "round": "6", "rep": 1, "tok_s": 10.65, "accepted": 237, "draft": 437, "sha": "e4f7adc3411f43fd", "thermal": 2, "hit_rate": null}
+{"delta": 0.25, "round": "6", "rep": 2, "tok_s": 11.07, "accepted": 235, "draft": 442, "sha": "305511601f796a85", "thermal": 2, "hit_rate": null}
+{"delta": 0.0, "round": "7", "rep": 1, "tok_s": 9.6, "accepted": 235, "draft": 442, "sha": "43ab73685c61419c", "thermal": 2, "hit_rate": null}
+{"delta": 0.0, "round": "7", "rep": 2, "tok_s": 9.62, "accepted": 235, "draft": 442, "sha": "43ab73685c61419c", "thermal": 2, "hit_rate": null}
+{"delta": 0.25, "round": "8", "rep": 1, "tok_s": 10.6, "accepted": 237, "draft": 437, "sha": "e4f7adc3411f43fd", "thermal": 2, "hit_rate": null}
+{"delta": 0.25, "round": "8", "rep": 2, "tok_s": 11.05, "accepted": 235, "draft": 442, "sha": "305511601f796a85", "thermal": 2, "hit_rate": null}
+ALLDONE

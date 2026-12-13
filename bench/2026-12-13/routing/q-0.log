@@ -1,0 +1,14 @@
+0.00.300.561 W llama_model_loader: tensor overrides to CPU are used with mmap enabled - consider using --load-mode none for better performance
+0.10.655.202 W resolve_fused_ops: layer 3 is assigned to device MTL0 but Flash Attention over K/V rows is assigned to device CPU (usually due to missing support)
+0.10.655.204 W resolve_fused_ops: Flash Attention over K/V rows not supported, set to disabled
+0.10.673.151 I cmn          init: llama threadpool init, n_threads = 4
+0.11.024.096 I 
+0.11.024.137 I system_info: n_threads = 4 (n_threads_batch = 4) / 10 | MTL : EMBED_LIBRARY = 1 | CPU : NEON = 1 | ARM_FMA = 1 | FP16_VA = 1 | MATMUL_INT8 = 1 | DOTPROD = 1 | SME = 1 | SME2 = 1 | ACCELERATE = 1 | REPACK = 1 | 
+0.11.024.234 I perplexity: saving all logits to /private/tmp/claude-501/s/225772336709/scratchpad/route/base.kld
+0.11.024.238 I perplexity: tokenizing the input ..
+0.11.035.571 I perplexity: tokenization took 11.33 ms
+0.11.035.591 I perplexity: calculating perplexity over 8 chunks, n_ctx=512, batch_size=512, n_seq=1
+0.27.925.248 I perplexity: 16.86 seconds per pass - ETA 2.23 minutes
+[1]4.1868,[2]3.5199,[3]4.4481,[4]5.0244,[5]5.1596,[6]5.3048,[7]5.3036,[8]5.4293,
+2.18.380.415 I Final estimate: PPL = 5.4293 +/- 0.29314
+

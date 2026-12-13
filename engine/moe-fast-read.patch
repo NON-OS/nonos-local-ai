@@ -177,6 +177,26 @@ index b35067724..81c63ef28 100644
          }
      });
  }
+diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
+index e14fd2a86..7941c5bd5 100644
+--- a/src/llama-graph.cpp
++++ b/src/llama-graph.cpp
+@@ -2480,6 +2480,15 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+         cb(selection_probs, "ffn_moe_probs_biased", il);
+     }
+ 
++    // NØNOS cache-aware routing: prefer experts already in the MoE cache in close calls (see llama_moe_cache::build_route_scale)
++    if (moe_cache != nullptr && n_tokens > 0 && selected_experts_in == nullptr && arch != LLM_ARCH_LLAMA4 && arch != LLM_ARCH_GROVEMOE &&
++        (gating_op == LLAMA_EXPERT_GATING_FUNC_TYPE_SOFTMAX || gating_op == LLAMA_EXPERT_GATING_FUNC_TYPE_SIGMOID)) {
++        if (ggml_tensor * scale = moe_cache->build_route_scale(*this, il, n_expert)) {
++            selection_probs = ggml_mul(ctx0, selection_probs, scale);
++            cb(selection_probs, "ffn_moe_probs_cached", il);
++        }
++    }
++
+     // llama4 doesn't have exp_probs_b, and sigmoid is only used after top_k
+     // see: https://github.com/meta-llama/llama-models/blob/699a02993512fb36936b1b0741e13c06790bcf98/models/llama4/moe.py#L183-L198
+     if (arch == LLM_ARCH_LLAMA4) {
 diff --git a/src/llama-mmap.cpp b/src/llama-mmap.cpp
 index 02e4ede7c..1b4d39adb 100644
 --- a/src/llama-mmap.cpp
@@ -278,7 +298,7 @@ index 39715bfc3..e61e17c0a 100644
      // list of [first, last) byte ranges within a file
      using ranges = std::vector<std::pair<size_t, size_t>>;
 diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
-index db30860ca..157cacef2 100644
+index db30860ca..9c0691e02 100644
 --- a/src/llama-moe-cache.cpp
 +++ b/src/llama-moe-cache.cpp
 @@ -6,6 +6,12 @@
@@ -645,7 +665,66 @@ index db30860ca..157cacef2 100644
          log("ubatch <= 8", stats_small);
          log("ubatch  > 8", stats_large);
          if (stats_copy.hits > 0) {
-@@ -1056,7 +1318,11 @@ llama_moe_cache_lookup llama_moe_cache::build_lookup(const llm_graph_context & g
+@@ -997,6 +1259,58 @@ ggml_tensor * llama_moe_cache::get_experts(const ggml_tensor * w) const {
+     return pimpl->get_experts(w);
+ }
+ 
++static float llama_moe_route_bias() {
++    static const float delta = [] {
++        const char * v = getenv("LLAMA_MOE_ROUTE_BIAS");
++        return v != nullptr ? std::max(0.0f, (float) atof(v)) : 0.0f;
++    }();
++    return delta;
++}
++
++ggml_tensor * llama_moe_cache::build_route_scale(const llm_graph_context & g, int32_t il, int64_t n_expert) const {
++    const float delta = llama_moe_route_bias();
++    if (delta <= 0.0f || il < 0 || il >= (int32_t) pimpl->layers.size() || pimpl->layers[il].ig < 0) {
++        return nullptr;
++    }
++
++    // filled right before each graph runs: the cache content of layer il does not change before layer il plans
++    struct route_scale_input : llm_graph_input_i {
++        const impl  * p;
++        int32_t       il;
++        float         delta;
++        ggml_tensor * t;
++        std::vector<float> buf;
++
++        route_scale_input(const impl * p, int32_t il, float delta, ggml_tensor * t) : p(p), il(il), delta(delta), t(t) {}
++
++        void set_input(const llama_ubatch * ubatch) override {
++            GGML_UNUSED(ubatch);
++            buf.assign(t->ne[0], 1.0f);
++            const auto & grp = p->groups[p->layers[il].ig];
++            const int32_t * slots = grp.lru.slot_map[il];
++            if (slots != nullptr) {
++                for (int64_t e = 0; e < t->ne[0] && e < grp.lru.n_expert; ++e) {
++                    if (slots[e] < grp.lru.n_slots) {
++                        buf[e] = 1.0f + delta;
++                    }
++                }
++            }
++            ggml_backend_tensor_set(t, buf.data(), 0, buf.size()*sizeof(float));
++        }
++
++        bool can_reuse(const llm_graph_params & params) override {
++            GGML_UNUSED(params);
++            return true; // same shape whatever the batch, the values are set again before every run
++        }
++    };
++
++    ggml_tensor * t = ggml_new_tensor_2d(g.ctx0, GGML_TYPE_F32, n_expert, 1);
++    ggml_set_input(t);
++    ggml_format_name(t, "moe_route_scale-%d", il);
++    g.res->add_input(std::make_unique<route_scale_input>(pimpl.get(), il, delta, t));
++    return t;
++}
++
+ llama_moe_cache_lookup llama_moe_cache::build_lookup(const llm_graph_context & g, const llama_moe_cache_layer & layer, ggml_tensor * selected_experts) const {
+     const int32_t il = layer.il;
+     ggml_context * ctx0 = g.ctx0;
+@@ -1056,7 +1370,11 @@ llama_moe_cache_lookup llama_moe_cache::build_lookup(const llm_graph_context & g
          cpu_ids = ggml_reshape_2d(ctx0, cpu_ids, selected_experts->ne[0], selected_experts->ne[1]);
      }
  
@@ -658,7 +737,7 @@ index db30860ca..157cacef2 100644
  }
  
  ggml_tensor * llama_moe_cache::build_experts(const llm_graph_context & g, const llama_moe_cache_lookup & lookup,
-@@ -1064,6 +1330,18 @@ ggml_tensor * llama_moe_cache::build_experts(const llm_graph_context & g, const
+@@ -1064,6 +1382,18 @@ ggml_tensor * llama_moe_cache::build_experts(const llm_graph_context & g, const
      GGML_ASSERT(lookup.slots != nullptr);
  
      ggml_tensor * experts = build(cur, selected_experts, lookup.slots, true, user_data);
@@ -678,7 +757,7 @@ index db30860ca..157cacef2 100644
          // the cached experts and the misses computed from the host experts, each reads the others as zero
          // the cached experts come first in the graph, so that they are computed while the misses are
 diff --git a/src/llama-moe-cache.h b/src/llama-moe-cache.h
-index e2e9adad5..c3a84c32c 100644
+index e2e9adad5..df3d6bfe8 100644
 --- a/src/llama-moe-cache.h
 +++ b/src/llama-moe-cache.h
 @@ -24,6 +24,8 @@ struct llama_moe_cache_lookup {
@@ -690,6 +769,18 @@ index e2e9adad5..c3a84c32c 100644
  };
  
  // builds the experts selected by mm_ids up to the down projection, from the MoE cache if cached: [n_embd, n_expert_used, n_tokens]
+@@ -54,6 +56,11 @@ public:
+     //    returns no slots if the layer does not read its experts from the cache for this ubatch
+     llama_moe_cache_lookup build_lookup(const llm_graph_context & g, const llama_moe_cache_layer & layer, ggml_tensor * selected_experts) const;
+ 
++    // NØNOS cache-aware routing: F32 [n_expert, 1], 1 + delta for the experts of layer il that are in the cache and 1 for
++    // the others, to scale the selection scores by before the top-k; the expert weights stay unbiased.
++    // nullptr when off (LLAMA_MOE_ROUTE_BIAS unset or 0) or when the layer is not cached
++    ggml_tensor * build_route_scale(const llm_graph_context & g, int32_t il, int64_t n_expert) const;
++
+     // 2. the experts of a layer with slots, from the cache and from the host experts: [n_embd, n_expert_used, n_tokens]
+     // calls build synchronously; does not retain user_data
+     ggml_tensor * build_experts(const llm_graph_context & g, const llama_moe_cache_lookup & lookup,
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
 index d6be6561b..8537a60cd 100644
 --- a/tools/server/server-context.cpp

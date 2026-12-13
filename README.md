@@ -87,6 +87,16 @@ Six things took it from 3.6 to 16 to 18 on prose, 19 on code edits and 23 to 33 
 5. **Draft settings per request.** Upstream llama.cpp ignores the draft length a request asks for, so one server drafted the same for chat and for code. The patch turns per-request length and confidence cutoff back on. Chat drafts three tokens ahead. The agent drafts six with a 0.7 cutoff, because an edited file repeats the file it just read and 99% of its drafts land: code edits went from 14.4 to **19.2 tok/s**, with the same answers, in three rounds run in turn on one server on a hot Mac. A cutoff does not help prose: it dropped a quarter of the drafts without making the answer faster.
 6. **Small prompt chunks.** llama.cpp reads a prompt in chunks of 512 tokens, and for any chunk of 32 tokens or more it copies every expert of a layer to the GPU, all 512 of them. On a model whose experts live on the SSD, that is most of the model per chunk. Chunks of 8 tokens go through the expert cache instead and read only the experts their tokens use: a 1383-token prompt in 42 s instead of 86 s (33 tok/s), and the agent rereads its prompt at every step. Chunks must stay larger than the draft length plus one, which is why drafts stop at four.
 
+**Cache-aware routing, off by default.** The router picks 10 of 512 experts per token, and many picks are close calls. With `LLAMA_MOE_ROUTE_BIAS=0.25` the engine scores experts already in the cache 25% higher before the pick, so a close call goes to an expert it already holds. The weights the chosen experts get stay unbiased. Measured on 4,096 tokens of text against the unbiased model, and in sessions run in turn on one Mac:
+
+| Bias | Cache hits | Reads from the SSD | Perplexity | Same top token as unbiased | Speed on a hot Mac |
+|---|---:|---:|---:|---:|---:|
+| none | 90.0% | | 5.43 | | 10.0 tok/s |
+| 0.25 | 93.3% | a third fewer | 5.40 | 91.6% | **11.4 tok/s (+14%)** |
+| 0.5 | 94.6% | 46% fewer | 5.36 | 91.1% | no faster |
+
+The text it predicts is as good, but about one token in twelve differs from the unbiased model's, so it stays off unless you ask for it: start the dashboard with `LLAMA_MOE_ROUTE_BIAS=0.25` in the environment. On a cool Mac it is not measured yet.
+
 What did not help, so it is not in the patch:
 
 - **Predicting the next layer's experts** and asking macOS to read them early, from co-occurrence counts and from running the next layer's router ahead. The guesses were right 5 to 28% of the time and the wasted reads slowed the real ones.
