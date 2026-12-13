@@ -76,7 +76,114 @@ We measured that path on the M5's SSD: 16 KB page faults, one at a time, give 0.
 | llama.cpp master, 13 December 2026 (its own expert cache) | 14.8 tok/s (13.2 to 16.0) | 10.2 tok/s (9.2 to 11.2) | 24 tok/s |
 | NØNOS engine | **16.9 tok/s** (15.9 to 17.8), best **19.3** | **15.2 tok/s** (14.6 to 15.7) | **68 to 73 tok/s**, 30 s to the first token of 2053 |
 
-The master and NØNOS rows come from rounds run in turn on one Mac, each started cool, with a 10 GB cache and the same MTP drafts. The 1000-token column is from a second session on full power; the first ran on a charger that gave only 17 W, under what the Mac draws, and measured 8.5 against 10.2. The best 300-word run and the prompt column are the current engine's one-command benchmark. A fanless MacBook Air heats within a minute of writing, so the 1000-token answers and anything after the first minute run slower. After ten minutes of nonstop writing it holds 8.6 to 10.9 tok/s at 13 to 16 W. At the start it draws about 22 W, 2 joules per token for the whole Mac.
+The master and NØNOS rows come from rounds run in turn on one Mac, each started cool, with a 10 GB cache and the same MTP drafts. The 1000-token column is from a second session on full power; the first ran on a charger that gave only 17 W, under what the Mac draws, and measured 8.5 against 10.2. The best 300-word run and the prompt column are the current engine's one-command benchmark.
+
+### In charts
+
+Every bar and point below comes from the raw logs in [bench/2026-12-13](bench/2026-12-13). Same Mac, same model, same flags.
+
+```mermaid
+---
+config:
+  xyChart:
+    width: 860
+    height: 360
+  themeVariables:
+    xyChart:
+      plotColorPalette: "#e0249a"
+---
+xychart-beta
+    title "300-word answer, tokens per second (higher is better)"
+    x-axis ["llama.cpp 1.1.1", "llama.cpp master, 13 Dec", "NØNOS engine"]
+    y-axis "tok/s" 0 --> 20
+    bar [3.6, 14.8, 16.9]
+```
+
+```mermaid
+---
+config:
+  xyChart:
+    width: 860
+    height: 360
+  themeVariables:
+    xyChart:
+      plotColorPalette: "#e0249a"
+---
+xychart-beta
+    title "1000-token answer, tokens per second: +48%"
+    x-axis ["llama.cpp master, 13 Dec", "NØNOS engine"]
+    y-axis "tok/s" 0 --> 16
+    bar [10.2, 15.2]
+```
+
+```mermaid
+---
+config:
+  xyChart:
+    width: 860
+    height: 360
+  themeVariables:
+    xyChart:
+      plotColorPalette: "#e0249a, #8e8e93"
+---
+xychart-beta
+    title "Speed through one 1000-token answer, per 100 tokens (pink: NØNOS, grey: llama.cpp master)"
+    x-axis "tokens written" [100, 200, 300, 400, 500, 600, 700, 800, 900]
+    y-axis "tok/s" 0 --> 22
+    line [11.3, 12.6, 16.0, 15.2, 20.4, 16.6, 17.7, 18.8, 17.3]
+    line [11.2, 10.4, 9.9, 10.7, 12.6, 14.2, 11.3, 11.5, 10.6]
+```
+
+```mermaid
+---
+config:
+  xyChart:
+    width: 860
+    height: 360
+  themeVariables:
+    xyChart:
+      plotColorPalette: "#e0249a"
+---
+xychart-beta
+    title "Seconds to the first word of a 2000-token prompt (lower is better)"
+    x-axis ["llama.cpp master", "NØNOS, 8-token chunks", "NØNOS, 1024-token chunks"]
+    y-axis "seconds" 0 --> 90
+    bar [79.5, 79.4, 30.2]
+```
+
+### How a token is made
+
+```mermaid
+flowchart TD
+    T([next token]) --> R[router picks 10 of 512 experts<br/>in each of 48 layers]
+    R --> C{in the 10 GB<br/>GPU expert cache?}
+    C -->|"hit, 90 to 93%"| G[GPU computes the cached experts]
+    C -->|miss| P[parallel direct reads<br/>1 MiB pieces, no page cache]
+    P --> S[(SSD<br/>68 GB of weights)]
+    S -->|"up to 6.9 GB/s"| K[written straight into<br/>the cache slot]
+    K --> G2[GPU computes the misses]
+    G -. "split-phase: runs while<br/>the misses are read" .- P
+    G --> O([token out])
+    G2 --> O
+    O -->|MTP head drafts<br/>3 to 6 tokens ahead| T
+```
+
+A prompt takes another path. A chunk of 1024 tokens uses nearly every expert of a layer, so the engine reads each needed expert once for the whole chunk, with the same parallel direct reads, instead of copying it out of the memory map one 16 KB page fault at a time.
+
+```mermaid
+sequenceDiagram
+    participant P as prompt, 2053 tokens
+    participant E as engine
+    participant S as SSD
+    participant G as GPU
+    P->>E: chunk of 1024 tokens
+    loop each of 48 layers
+        E->>S: parallel direct reads of the experts the chunk uses
+        S-->>E: about 0.7 GB at SSD speed
+        E->>G: experts for 1024 tokens at once
+    end
+    Note over P,G: 80 s to the first word before, 30 s now
+``` A fanless MacBook Air heats within a minute of writing, so the 1000-token answers and anything after the first minute run slower. After ten minutes of nonstop writing it holds 8.6 to 10.9 tok/s at 13 to 16 W. At the start it draws about 22 W, 2 joules per token for the whole Mac.
 
 Six things took it from 3.6 to 16 to 18 on prose, 19 on code edits, and from 2.5 to 73 on prompt reading, each measured on its own:
 
@@ -168,6 +275,22 @@ nonos-local               # opens http://127.0.0.1:7777
 **Skills.** The agent loads a method when a task calls for one: a security audit of source code that only reports what it proves with a test, code review, checking third-party code before it runs, finding the bug a patch fixed, static triage of a binary with the tools on your Mac, debugging to the root cause, tests that catch bugs, measured performance work, and evidence for every claim in a report. Only their names sit in its instructions, so a long method costs context only in the jobs that use it. Add your own as `~/local-ai/skills/<name>/SKILL.md`: a `name`, a one-line `description` of when to use it, then the method.
 
 **Long jobs.** The 180B now has 32K tokens of context (it costs 0.6 GB: only 12 of its 48 layers keep a KV cache). Near the limit the agent asks the engine for the exact length of the next request and trims old tool output to fit; if the engine still refuses, it trims to what the engine counted and asks again. A long job no longer ends with "exceeds the available context size", and the model is never restarted for it.
+
+```mermaid
+flowchart TD
+    U([task + project folder]) --> K{matches a skill?}
+    K -->|yes| L[load the skill's method]
+    K -->|no| PL[plan]
+    L --> PL
+    PL --> F[fit the conversation:<br/>exact token count from the engine,<br/>trim old tool output]
+    F --> M[180B decides the next step]
+    M -->|tool call| X[read, search, edit, run tests<br/>inside the locked folder]
+    X -->|result| F
+    M -->|engine says too long| F
+    M -->|"DONE:"| RV[self-review against a checklist]
+    RV -->|finds a problem| F
+    RV -->|clean| D([report with proof, undo available])
+```
 
 Real runs. "Build a CLI that converts CSV to JSON, with tests" on the 35B: a `csv2json` package with 27 tests, verified on a real file, and a self-review that fixed a broken build setting and a crash on non-UTF-8 input, in 7 minutes. "The tests fail, find and fix the bugs": Qwen4 35B fixed six bugs in 9 steps and 37 seconds. Qwen3.8 180B found the three bugs in a token-bucket rate limiter in 2 minutes without touching the tests. Every test passing in both.
 
