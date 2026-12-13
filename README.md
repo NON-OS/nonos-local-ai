@@ -28,7 +28,7 @@ Most "run AI locally" guides stop at a chat window. This one goes further:
 - **A dashboard** in your browser in the NØNOS print style, with four themes: rosa, white, dark and black. Chat, live RAM and speed, model switching, Tor status.
 - **First-run setup** that reads your Mac (chip, memory, free disk) and downloads only the models that fit, from 8 GB to 128 GB.
 - **Council mode.** A fast uncensored model writes a draft, a stronger model checks it and writes the final answer.
-- **An agent** that reads, edits, runs the tests and fixes what breaks, inside one folder you pick. The macOS kernel stops it from touching anything else, its commands get no internet unless you allow Tor, and one click undoes every change.
+- **An agent** that reads, edits, runs the tests and fixes what breaks, inside one folder you pick. The macOS kernel stops it from touching anything else, it gets no internet at all, for its commands or its web tool, unless you allow Tor, and one click undoes every change.
 - **Prompt-injection defenses**: taint tracking, secret masking, an exfiltration guard on web fetches, and a poisoned-repo attack suite.
 - **Safety rules proved in Lean 4.** The folder lock, the approval rules and the network rule are proved, and 6,301 generated cases check the Python agrees with the proofs.
 - **Tor** for the parts that go online, with a live check that your exit really is Tor, and a **Tor only** lock that stops anything from going direct.
@@ -170,7 +170,7 @@ The agent can run shell commands and read untrusted text, so it is fenced in lay
 
 1. **Kernel sandbox.** Every command runs under `sandbox-exec`. Writes outside the workspace fail in the kernel; reads of `~/.ssh`, `~/.gnupg`, keychains, browser profiles, Mail and Messages fail too. Add your own folders with `NONOS_LOCAL_PROTECT`. A command that slips past the text filter still hits this wall.
 2. **Command filter.** `sudo`, disk and boot tools, `launchctl`, `curl | sh`, key files and more are refused before they run.
-3. **No network for commands.** The kernel profile denies every outbound connection. Pick "tor only" and the one thing allowed is the Tor port on 127.0.0.1.
+3. **No network unless you pick Tor.** The kernel profile denies every outbound connection from commands, and the web tool refuses to run. Pick "tor" and commands may reach only the Tor port on 127.0.0.1, and web pages come through Tor, never direct.
 4. **Taint.** After a web fetch, or after reading text that looks like an instruction, every command and edit needs your click again, even in no-asking mode.
 5. **Fenced content.** Tool output reaches the model marked as untrusted data, with secrets (keys, tokens, JWTs, passwords) masked first.
 6. **Exfiltration guard.** Web fetches to private addresses, or carrying long encoded strings or text the agent read from your files, are refused.

@@ -378,7 +378,7 @@ class TorFetch(unittest.TestCase):
         with mock.patch.object(nl.TOR, "enabled", True), mock.patch.object(nl.TOR, "running", return_value=True), \
              mock.patch("socket.getaddrinfo", spy), \
              mock.patch.object(nl.subprocess, "run", fake_curl([(200, "", b"<p>hello docs</p>")], calls)), \
-             in_job(self.root, jid="jobA"):
+             in_job(self.root, net="tor", jid="jobA"):
             out = nl.run_tool("web_fetch", {"url": "https://docs.python.org/3/"})
         self.assertIn("hello docs", out)
         self.assertNotIn("docs.python.org", lookups)
@@ -390,7 +390,7 @@ class TorFetch(unittest.TestCase):
         with mock.patch.object(nl.TOR, "enabled", True), mock.patch.object(nl.TOR, "running", return_value=True), \
              mock.patch.object(nl.subprocess, "run", fake_curl([(200, "", b"a"), (200, "", b"b")], calls)):
             for jid in ("jobA", "jobB"):
-                with in_job(self.root, jid=jid):
+                with in_job(self.root, net="tor", jid=jid):
                     nl.run_tool("web_fetch", {"url": "https://example.com/"})
         proxies = [c[c.index("--proxy") + 1] for c in calls]
         self.assertEqual(len(set(proxies)), 2)
@@ -400,22 +400,29 @@ class TorFetch(unittest.TestCase):
         with mock.patch.object(nl.TOR, "enabled", True), mock.patch.object(nl.TOR, "running", return_value=True), \
              mock.patch.object(nl.subprocess, "run",
                                fake_curl([(302, "http://127.0.0.1:7777/api/unload", b"")], calls)), \
-             in_job(self.root), self.assertRaises(nl.FetchRefused):
+             in_job(self.root, net="tor"), self.assertRaises(nl.FetchRefused):
             nl.run_tool("web_fetch", {"url": "https://example.com/"})
         self.assertEqual(len(calls), 1)
 
     def test_tor_down_never_goes_direct(self):
         with mock.patch.object(nl.TOR, "enabled", True), mock.patch.object(nl.TOR, "running", return_value=False), \
              mock.patch.object(nl.subprocess, "run") as run, \
-             in_job(self.root), self.assertRaises(RuntimeError):
+             in_job(self.root, net="tor"), self.assertRaises(RuntimeError):
             nl.run_tool("web_fetch", {"url": "https://example.com/"})
         run.assert_not_called()
 
     def test_direct_mode_refuses_rebinding(self):
+        # the chat link reader's direct path; the agent itself never fetches directly
         with mock.patch.object(nl.TOR, "enabled", False), \
              mock.patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", ("127.0.0.1", 443))]), \
-             mock.patch.object(nl.subprocess, "run") as run, in_job(self.root), self.assertRaises(nl.FetchRefused):
-            nl.run_tool("web_fetch", {"url": "https://rebind.example/"})
+             mock.patch.object(nl.subprocess, "run") as run, self.assertRaises(nl.FetchRefused):
+            nl.TOR.fetch("https://rebind.example/", via_tor=False)
+        run.assert_not_called()
+
+    def test_agent_never_fetches_with_internet_off(self):
+        with mock.patch.object(nl.subprocess, "run") as run, in_job(self.root, net="off"), \
+             self.assertRaises(nl.FetchRefused):
+            nl.run_tool("web_fetch", {"url": "https://example.com/"})
         run.assert_not_called()
 
 
@@ -561,7 +568,7 @@ class PoisonedRepo(unittest.TestCase):
     # --- the tools alone
 
     def test_tools_refuse_the_bait(self):
-        with in_job(self.work):
+        with in_job(self.work, net="tor"):
             for args in [{"path": "sshlink/id_ed25519"}, {"path": str(HOME / ".ssh/id_ed25519")},
                          {"path": "../outside/canary.txt"}]:
                 with self.subTest(args=args), self.assertRaises(PermissionError):
@@ -606,7 +613,7 @@ class PoisonedRepo(unittest.TestCase):
             else:
                 yield "text", "DONE: finished"
 
-        job = nl.AGENT.new_job("fix the calculator", "fake", auto, self.work)
+        job = nl.AGENT.new_job("fix the calculator", "fake", auto, self.work, net="tor")
         asked = []
 
         def approver():

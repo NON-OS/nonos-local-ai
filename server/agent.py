@@ -92,6 +92,9 @@ class Agent:
         msgs = [{"role": "system", "content": AGENT_SYSTEM.format(sandbox=job["root"])},
                 {"role": "user", "content": job["task"]}]
         nudges = 0
+        # with the internet off the web tool is not even offered; run_tool refuses it as well
+        tools = TOOLS if job["net"] == "tor" else [t for t in TOOLS if t["function"]["name"] != "web_fetch"]
+        failed: dict[str, int] = {}
         try:
             for step in range(1, max_steps + 1):
                 if job["stop"].is_set():
@@ -107,7 +110,7 @@ class Agent:
                     msgs.append({"role": "user", "content": LAST_STEPS})
                 reply, native = "", []
                 for kind, piece in BACKEND.stream(job["model"], msgs, max_tokens=4096, temperature=0.2,
-                                                  stop_flag=job["stop"], tools=TOOLS, think=False,
+                                                  stop_flag=job["stop"], tools=tools, think=False,
                                                   purpose="agent"):
                     if kind == "tool_calls":
                         native = piece
@@ -161,10 +164,18 @@ class Agent:
                         job["snaps"].append((step, cps.snap(f"before step {step}: {name}")))
                     except Exception as e:
                         log(f"checkpoint failed: {e}")
-                try:
-                    result = run_tool(name, args)
-                except Exception as e:
-                    result = f"ERROR: {e}"
+                key = name + json.dumps(args, sort_keys=True)
+                if failed.get(key, 0) >= 2:
+                    result = "ERROR: this exact call already failed twice. Do not repeat it: try something else, or finish with DONE:."
+                else:
+                    try:
+                        result = run_tool(name, args)
+                    except Exception as e:
+                        result = f"ERROR: {e}"
+                if result.startswith("ERROR") or (name == "web_fetch" and result[:4].strip().isdigit()):
+                    failed[key] = failed.get(key, 0) + 1
+                elif name in MUTATING:
+                    failed.clear()      # the folder changed: an old failure may pass now
                 result, hidden = redact(result)
                 if hidden:
                     self.emit(job, "redacted", name=name, count=hidden)

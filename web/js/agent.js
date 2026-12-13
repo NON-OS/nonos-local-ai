@@ -64,7 +64,7 @@ export function addCard(cls, html) {
 $("#aFolder").value = localStorage.getItem("nl.folder") || "";
 $("#agentLog").innerHTML = `<div class="idle-card"><h2>It works<br>while you watch.</h2>
   <p class="dim">Point it at a folder and say what you want done.</p>
-  <ul><li>Locked to that folder by the macOS kernel</li><li>No internet for its commands unless you pick Tor</li>
+  <ul><li>Locked to that folder by the macOS kernel</li><li>No internet at all unless you pick Tor</li>
   <li>Anything it reads from the web makes it ask you again</li><li>One click undoes every change</li></ul></div>`;
 $("#aNet").value = localStorage.getItem("nl.net") || "off";
 

@@ -130,10 +130,13 @@ def run_tool(name: str, args: dict) -> str:
         out = (p.stdout + ("\n" + p.stderr if p.stderr else ""))[-20000:]
         return f"exit {p.returncode}\n{out}"
     if name == "web_fetch":
+        if _job_local("net", "off") != "tor":
+            raise FetchRefused("fetch refused: the internet is off for this task. Work from the files in the folder, "
+                               "or ask the user to pick tor under INTERNET.")
         url = str(args["url"]).strip()
         why = check_fetch_url(url, _job_local("seen", ""))
         if why:
             raise FetchRefused(f"fetch refused: {why}")
-        raw = TOR.fetch(url, isolation="nonos-" + _job_local("jid", "fetch"))
+        raw = TOR.fetch(url, isolation="nonos-" + _job_local("jid", "fetch"), via_tor=True)
         return strip_html(raw.decode("utf-8", "replace"))[:15000]
     raise ValueError(f"unknown tool {name}")
