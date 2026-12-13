@@ -68,6 +68,11 @@ $("#agentLog").innerHTML = `<div class="idle-card"><h2>It works<br>while you wat
   <li>Anything it reads from the web makes it ask you again</li><li>One click undoes every change</li></ul></div>`;
 $("#aNet").value = localStorage.getItem("nl.net") || "off";
 
+let lastTask = "";
+// Up arrow in an empty box brings back the last task, to rerun or tweak it
+$("#agentIn").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowUp" && !e.target.value && lastTask) { e.preventDefault(); e.target.value = lastTask; }
+});
 $("#agentForm").onsubmit = async (e) => {
   e.preventDefault();
   const task = $("#agentIn").value.trim();
@@ -82,6 +87,8 @@ $("#agentForm").onsubmit = async (e) => {
   const taskCard = addCard("task", `<div class="lbl">TASK // <span class="where">${esc(folder || "new folder")}</span>${net === "tor" ? " // INTERNET VIA TOR" : ""}</div><div>${esc(task)}</div>`);
   const r = await api("/api/agent/start", { task, model: $("#aModel").value, auto: $("#aAuto").checked, folder, net });
   if (r.error) return void addCard("error", esc(r.error));
+  lastTask = task;                       // the task now sits in the log; the box is free for the next one
+  $("#agentIn").value = "";
   if (r.folder) $(".where", taskCard).textContent = r.folder.replace(/^\/Users\/[^/]+/, "~");
 
   const id = r.id, t0 = performance.now();
@@ -198,7 +205,7 @@ $("#agentForm").onsubmit = async (e) => {
         clearInterval(ticker);
         state.job = null;
         $("#agentKill").hidden = true;
-        $("#agentUndo").hidden = false;
+        $("#agentUndo").hidden = edits + runs === 0;   // nothing changed, nothing to undo
         action = "finished";
         paint(false);
         break;
