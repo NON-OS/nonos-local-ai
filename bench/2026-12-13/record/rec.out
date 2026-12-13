@@ -1,0 +1,36 @@
+15:25:37 power: Now drawing from 'Battery Power'
+{'target': 128, 'prompt_tokens': 131, 'prompt_tok_s': 20.6, 'ttft_s': 6.39}
+{'target': 512, 'prompt_tokens': 515, 'prompt_tok_s': 27.3, 'ttft_s': 18.87}
+{'target': 2048, 'prompt_tokens': 2053, 'prompt_tok_s': 28.4, 'ttft_s': 72.39}
+{'tokens': 1000, 'tok_s': 11.17, 'wall_s': 92.8, 'per_100_tok_s': [11.2, 10.4, 9.9, 10.7, 12.6, 14.2, 11.3, 11.5, 10.6], 'chunk_gap_ms': {'p50': 0.1, 'p99': 295.8, 'max': 381.0}, 'draft_n': 1693, 'draft_accepted': 575, 'watts_avg': 26.7, 'joules_per_token': 2.39, 'on_ac': False, 'thermal_level': 2}
+15:31:58 power: Now drawing from 'Battery Power'
+{'target': 128, 'prompt_tokens': 131, 'prompt_tok_s': 20.8, 'ttft_s': 6.32}
+{'target': 512, 'prompt_tokens': 516, 'prompt_tok_s': 23.4, 'ttft_s': 22.05}
+{'target': 2048, 'prompt_tokens': 2053, 'prompt_tok_s': 24.7, 'ttft_s': 83.26}
+{'tokens': 1000, 'tok_s': 15.68, 'wall_s': 67.4, 'per_100_tok_s': [11.3, 12.6, 16.0, 15.2, 20.4, 16.6, 17.7, 18.8, 17.3], 'chunk_gap_ms': {'p50': 0.1, 'p99': 308.5, 'max': 399.8}, 'draft_n': 1213, 'draft_accepted': 594, 'watts_avg': 25.3, 'joules_per_token': 1.61, 'on_ac': False, 'thermal_level': 2}
+15:38:17 power: Now drawing from 'Battery Power'
+{'target': 128, 'prompt_tokens': 131, 'prompt_tok_s': 22.8, 'ttft_s': 5.77}
+{'target': 512, 'prompt_tokens': 515, 'prompt_tok_s': 28.2, 'ttft_s': 18.26}
+{'target': 2048, 'prompt_tokens': 2051, 'prompt_tok_s': 23.7, 'ttft_s': 86.52}
+{'tokens': 1000, 'tok_s': 9.22, 'wall_s': 112.6, 'per_100_tok_s': [7.8, 7.1, 7.5, 8.8, 10.9, 12.1, 10.3, 10.8, 10.0], 'chunk_gap_ms': {'p50': 0.1, 'p99': 378.7, 'max': 486.7}, 'draft_n': 1693, 'draft_accepted': 575, 'watts_avg': 16.6, 'joules_per_token': 1.8, 'on_ac': False, 'thermal_level': 2}
+15:45:10 power: Now drawing from 'Battery Power'
+{'target': 128, 'prompt_tokens': 130, 'prompt_tok_s': 21.8, 'ttft_s': 5.99}
+{'target': 512, 'prompt_tokens': 515, 'prompt_tok_s': 24.1, 'ttft_s': 21.42}
+{'target': 2048, 'prompt_tokens': 2052, 'prompt_tok_s': 25.3, 'ttft_s': 81.09}
+{'tokens': 1000, 'tok_s': 14.62, 'wall_s': 71.5, 'per_100_tok_s': [11.6, 12.7, 15.6, 18.0, 20.3, 16.0, 14.5, 18.0, 11.1], 'chunk_gap_ms': {'p50': 0.1, 'p99': 322.8, 'max': 336.3}, 'draft_n': 1213, 'draft_accepted': 594, 'watts_avg': 22.1, 'joules_per_token': 1.51, 'on_ac': False, 'thermal_level': 2}
+15:51:34 power: Now drawing from 'Battery Power'
+Apple M5, 24 GB, macOS 26.6, expert cache 10.0 GB, battery, cool
+300-word answer, run 1: 19.16 tok/s
+300-word answer, run 2: 13.81 tok/s
+300-word answer, run 3: 19.26 tok/s
+prompt 131 tokens: 28.7 tok/s, first token after 4.6 s
+prompt 516 tokens: 60.0 tok/s, first token after 8.6 s
+prompt 2053 tokens: 68.2 tok/s, first token after 30.2 s
+1000-token answer: {'tokens': 1000, 'tok_s': 8.4, 'slowest_100_tok_s': 7.0, 'pause_p99_ms': 418, 'pause_max_ms': 1150, 'watts': 17.5, 'joules_per_token': 2.08, 'thermal': 'hot'}
+
+| Apple M5, 24 GB | 300-word answer | 1000-token answer | prompt 512 | watts | J/token |
+|---|---|---|---|---|---|
+| cache 10.0 GB, cool | 19.26 tok/s | 8.4 tok/s (slowest 100: 7.0) | 60.0 tok/s | 17.5 | 2.08 |
+
+saved /Users/nonos/nonos-local-ai/bench/engine-M5-24gb-20261213-1551.json
+ALLDONE

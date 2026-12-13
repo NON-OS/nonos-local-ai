@@ -22,7 +22,7 @@ Everything listens on <code>127.0.0.1</code>. Web traffic goes out through Tor.
 Most "run AI locally" guides stop at a chat window. This one goes further:
 
 - **Uncensored models**, measured on an Apple M5 with 24 GB: a 35B for real work, a 9B for quick answers, and a 180B that is nearly three times bigger than the Mac's memory.
-- **The NØNOS engine**, a patch to llama.cpp that reads a model's experts from the SSD 19 times faster than stock. On a 24 GB Mac the 68 GB 180B writes 16 to 18 tok/s on a cool Mac and 9 to 11 once it is hot, and code edits at 19. That is 14 to 20% faster than current llama.cpp master, which has since added its own expert cache, and 5 times the llama.cpp 1.1.1 release. It works with any GGUF mixture-of-experts model, and the expert cache sizes itself to your RAM.
+- **The NØNOS engine**, a patch to llama.cpp that reads a model's experts from the SSD 19 times faster than stock. On a 24 GB Mac the 68 GB 180B writes 16 to 19 tok/s on a cool Mac, holds 15 tok/s over a 1000-token answer, drops to 9 to 11 once the Mac is hot, and edits code at 19. On long answers that is 48% faster than current llama.cpp master, which has since added its own expert cache, and it is 5 times the llama.cpp 1.1.1 release. It works with any GGUF mixture-of-experts model, and the expert cache sizes itself to your RAM.
 - **Your models in any app.** Editors, scripts and chat apps can use them at `http://127.0.0.1:7777/v1`, the chat format most AI apps already speak.
 - **Battery aware.** Live watts and battery in the sidebar, energy per token in the bench, and the model frees its memory when idle on battery.
 - **A dashboard** in your browser in the NØNOS print style, with four themes: rosa, white, dark and black. Chat, live RAM and speed, model switching, Tor status.
@@ -58,7 +58,7 @@ Measured on an Apple M5 with 24 GB (MacBook Air), macOS 26.6, on the charger. Sp
 |---|---:|---:|:---:|---|
 | **Qwen4 35B-A3B Uncensored** (AtomicChat IQ2_XS + MTP) | 12.4 GB | **40 to 47 tok/s** | yes | the agent, code, reasoning |
 | **DeepSeek V4 Pro → Qwen3.5 9B** (heretic, Q6_K) | ~8 GB | **17 tok/s** | yes | fast answers, council drafts |
-| **Qwen3.8 Flash-Next 180B** (GSQ-RCO IQ2_XS, abliterated) on the NØNOS engine | 11 GB of 68 GB | **16 to 18 tok/s** cool, 9 to 11 hot, edits **19**, prompt **73** | yes | hard questions, long answers, the agent |
+| **Qwen3.8 Flash-Next 180B** (GSQ-RCO IQ2_XS, abliterated) on the NØNOS engine | 11 GB of 68 GB | **16 to 19 tok/s** cool, **15** over 1000 tokens, 9 to 11 hot, edits **19**, prompt **68 to 73** | yes | hard questions, long answers, the agent |
 
 The 35B keeps its 11.5 GB lookup table on the SSD and reads only the rows it needs, so it fits in 24 GB. Qwen4's own multi-token prediction heads draft two tokens ahead, which took it from 37.9 to 47.1 tok/s in our runs.
 
@@ -70,13 +70,13 @@ Qwen3.8 Flash-Next has 125B parameters in a mixture of experts plus a 51B n-gram
 
 We measured that path on the M5's SSD: 16 KB page faults, one at a time, give 0.22 GB/s. Large reads with four or more in flight give 6.9 GB/s. The [engine patch](engine/moe-fast-read.patch) reads missed experts with parallel direct reads straight into the cache, which on Apple Silicon is memory the GPU reads in place. It also keeps the experts out of the page cache, so they no longer crowd the cache out of RAM.
 
-| Same model, same Mac, same flags, same answers | 300-word answer | 1000-token answer | Reading the prompt |
+| Same model, same Mac, same flags | 300-word answer | 1000-token answer | Reading the prompt |
 |---|---:|---:|---:|
 | llama.cpp 1.1.1 release | 3.6 to 5.1 tok/s | | 2.5 tok/s |
-| llama.cpp master, 13 December 2026 (its own expert cache) | 14.8 tok/s (13.2 to 16.0) | 8.5 tok/s | |
-| NØNOS engine | **16.9 tok/s** (15.9 to 17.8) | **10.2 tok/s** | **73 tok/s**, 28 s to the first token of 2052 |
+| llama.cpp master, 13 December 2026 (its own expert cache) | 14.8 tok/s (13.2 to 16.0) | 10.2 tok/s (9.2 to 11.2) | 24 tok/s |
+| NØNOS engine | **16.9 tok/s** (15.9 to 17.8), best **19.3** | **15.2 tok/s** (14.6 to 15.7) | **68 to 73 tok/s**, 30 s to the first token of 2053 |
 
-The master and NØNOS rows come from two rounds run in turn on one Mac, each started cool, with a 10 GB cache and the same MTP drafts: six short answers and two long ones per engine. A fanless MacBook Air heats within a minute of writing, so the 1000-token answers and anything after the first minute run slower. After ten minutes of nonstop writing it holds 8.6 to 10.9 tok/s at 13 to 16 W. At the start it draws about 22 W, 2 joules per token for the whole Mac.
+The master and NØNOS rows come from rounds run in turn on one Mac, each started cool, with a 10 GB cache and the same MTP drafts. The 1000-token column is from a second session on full power; the first ran on a charger that gave only 17 W, under what the Mac draws, and measured 8.5 against 10.2. The best 300-word run and the prompt column are the current engine's one-command benchmark. A fanless MacBook Air heats within a minute of writing, so the 1000-token answers and anything after the first minute run slower. After ten minutes of nonstop writing it holds 8.6 to 10.9 tok/s at 13 to 16 W. At the start it draws about 22 W, 2 joules per token for the whole Mac.
 
 Six things took it from 3.6 to 16 to 18 on prose, 19 on code edits, and from 2.5 to 73 on prompt reading, each measured on its own:
 

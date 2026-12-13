@@ -29,3 +29,9 @@ of RAM for everything but the cache, so a real 16 GB Mac would be slower.
 `ub.out` has one row per chunk size (`-ub`): time to the first token and prompt tok/s at 515 and 2052 tokens, then a
 300-word answer's tok/s. Chunks of 8 and 64 are the engine before the change (64 was stopped after half the prompt, at
 3.9 tok/s, see `ub64.log`); 512, 1024 and 2048 are with the parallel direct reads. All on a hot Mac.
+
+## record/: llama.cpp master against the engine at full power
+
+`rec-master-1/2` and `rec-nonos-1/2`, run in turn, each after the Mac cooled to thermal level 0, on battery
+(full power; the charger had given only 17 W in the morning). Same flags for both, `-ub 8`. `rec.out` ends with
+the current engine's one-command benchmark (`scripts/bench_engine.py`), with the 1024-token prompt chunks.
