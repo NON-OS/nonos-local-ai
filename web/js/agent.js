@@ -112,7 +112,8 @@ $("#agentForm").onsubmit = async (e) => {
   localStorage.setItem("nl.net", net);
   const prior = followId;
   const card = taskCard(task, folder, net, prior);
-  const r = await api("/api/agent/start", { task, model: $("#aModel").value, auto: $("#aAuto").checked, folder, net, follow: prior });
+  const brain = $("#aDeep").checked ? "qwen38fn" : "";
+  const r = await api("/api/agent/start", { task, model: $("#aModel").value, auto: $("#aAuto").checked, folder, net, follow: prior, brain });
   if (r.error) return void addCard("error", esc(r.error));
   lastTask = task;                       // the task now sits in the log; the box is free for the next one
   $("#agentIn").value = "";
@@ -144,7 +145,7 @@ function watch(id, t0, folder, live = true) {
     $("#agentKill").hidden = false;
   }
   $("#agentUndo").hidden = true;
-  let card = null, thought = null, step = 0, action = "starting", tStep = t0, lastName = "", edits = 0, runs = 0;
+  let card = null, thought = null, step = 0, action = "starting", tStep = t0, lastName = "", edits = 0, runs = 0, planCard = null;
   const bar = $("#agentBar");
   bar.hidden = false;
   const paint = (live = true) => {
@@ -231,6 +232,36 @@ function watch(id, t0, folder, live = true) {
         if (card && thought && !$("details", card)) card.remove();
         addCard("final", `<div class="lbl">DONE // ${clock((performance.now() - t0) / 1000)} // ${step} STEPS</div>${md(x.text)}`);
         break;
+      case "plan": {
+        const items = (x.steps || []).map((t) => {
+          const done = /^\s*\[x\]/i.test(t);
+          return `<div class="plan-item ${done ? "done" : ""}">${done ? "\u2713" : "\u25a1"} ${esc(t.replace(/^\s*\[[ x]\]\s*/i, ""))}</div>`;
+        }).join("");
+        const html = `<div class="lbl">PLAN</div>${items}`;
+        if (planCard && planCard.isConnected) planCard.innerHTML = html;
+        else planCard = addCard("plan", html);
+        card = thought = null;
+        break;
+      }
+      case "note":
+        if (x.text) addCard("note", `<div class="lbl">NOTE</div>${esc(x.text)}`);
+        card = thought = null;
+        break;
+      case "escalate":
+        addCard("escalate", `<div class="lbl">THINKING HARDER</div>loading the 180B for this ${x.phase === "review" ? "review" : "hard step"}, then back to the fast model`);
+        action = "thinking harder (180B)";
+        card = thought = null;
+        break;
+      case "extended":
+        addCard("changes", `<div class="lbl">STILL GOING</div>more work to do, carrying on autonomously`);
+        break;
+      case "ask_continue": {
+        const c = addCard("ask", `<div class="lbl">${x.steps} STEPS DONE</div>Not finished yet. Keep going?<div class="row"><button type="button" class="go">KEEP GOING</button><button type="button" class="ghost">STOP HERE</button></div>`);
+        const ans = (ok) => { api("/api/agent/approve", { id: x.id, ok }); c.querySelector(".row").innerHTML = ok ? "carrying on" : "stopped"; };
+        c.querySelector(".go").onclick = () => ans(true);
+        c.querySelector(".ghost").onclick = () => ans(false);
+        break;
+      }
       case "said":
         addCard("task", `<div class="lbl">YOU, WHILE IT WORKS</div><div>${esc(x.text)}</div>`);
         break;

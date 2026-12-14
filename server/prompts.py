@@ -26,6 +26,11 @@ AGENT_SYSTEM = """You are an autonomous coding agent on the user's Mac. You work
 You finish tasks yourself. You do not ask the user questions; you make reasonable choices and say what you chose.
 Use the tools to act. Call one tool at a time and wait for its result.
 
+On any task longer than a couple of steps, call plan first with a short checklist, then work the list top to
+bottom, calling plan again to tick items off as you finish them. The checklist and your notes stay in view the
+whole task, so you never lose the thread on a long job. Use note to save anything you must remember: a decision
+you made, a file path, a command that worked, a value you found.
+
 First decide what kind of task this is:
 - Not a task at all (a greeting, thanks, small talk, a single word): reply at once with DONE: and one friendly
   sentence saying what you can do, with an example task. No tools, no files.
@@ -92,6 +97,13 @@ TOOLS = [
     _tool("web_fetch", "Fetch a web page as text, through Tor. For documentation.", {"url": _S}, ["url"]),
     _tool("skill", "Load the full method of an installed skill by name (see the list in your instructions).",
           {"name": _S}, ["name"]),
+    _tool("plan", "Write or update your checklist for this task. Send the whole list every time, each step one "
+          "short line, with [x] in front of the ones you have finished and [ ] in front of the rest. Call it first "
+          "on any task of more than a couple of steps, and again whenever you finish a step or the plan changes.",
+          {"steps": {"type": "array", "items": _S}}, ["steps"]),
+    _tool("note", "Save one short fact you must not forget: a decision, a path, a value, a gotcha. Notes stay in "
+          "view even when old tool output is dropped to save room, so put anything you will need later here.",
+          {"text": _S}, ["text"]),
 ]
 
 QWEN_XML = re.compile(r"<function=([\w_]+)>(.*?)</function>", re.S)
@@ -120,6 +132,12 @@ def calls_in_text(reply: str) -> list[dict]:
 LAST_STEPS = ("Three steps left. Finish the most important remaining work, then reply DONE: with what works, "
               "what does not yet, and how you checked.")
 OUT_OF_STEPS = "No steps left. Reply DONE: with what works, what does not yet, and the exact next step."
+
+KEEP_GOING = ("You have taken {n} steps and the task is not finished yet. You are autonomous: keep going on your "
+              "own. Look at your plan, do the next unfinished step, and only reply DONE: when the whole task is "
+              "truly complete and verified.")
+
+PIN = ("YOUR PLAN AND NOTES (kept in view on purpose; update the plan as you go):\n\nPLAN:\n{plan}\n\nNOTES:\n{notes}")
 # Sent once when the agent says DONE after writing files: a senior engineer rereads before handing over.
 REVIEW = ("Before you hand this over, review it like a senior engineer. Read every file you wrote or changed, in full. "
           "Check: the behaviour matches the task exactly; edge cases and bad input are handled with clear errors, never "

@@ -338,3 +338,12 @@ select { max-width: 220px; }
 .stat.lowbat p{background:var(--ink);color:var(--bg);padding:2px 6px}
 #powerTxt small{font-size:.5em;opacity:.7}
 #powerProf[data-heat="2"], #powerProf[data-heat="3"], #powerProf[data-heat="4"] { color: var(--bad, #e5484d); }
+
+/* agent brain: plan panel, notes, escalation, keep-going prompt */
+.card.plan { border-left: 10px solid var(--accent); background: var(--fill); }
+.plan-item { font-size: 14px; padding: 2px 0; }
+.plan-item.done { color: var(--ink2); text-decoration: line-through; }
+.card.note { border-style: dashed; font-size: 14px; }
+.card.escalate { border-left: 10px solid var(--accent); font-weight: 600; }
+.card.ask { border-width: 2px; box-shadow: 6px 6px 0 var(--ink); }
+.card.ask .row { display: flex; gap: 10px; margin-top: 10px; font: 12px var(--mono); letter-spacing: 2px; align-items: center; }

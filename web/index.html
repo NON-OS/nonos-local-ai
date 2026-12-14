@@ -129,6 +129,7 @@
         <input id="aFolder" class="folder" placeholder="project folder, e.g. ~/code/myproject" spellcheck="false">
         <label title="What the agent's commands may reach. Off means no network at all, enforced by the kernel.">internet <select id="aNet"><option value="off">off</option><option value="tor">tor only</option></select></label>
         <label class="switch" title="Commands and edits run without a click. Anything read from the web switches asking back on."><input type="checkbox" id="aAuto" checked><span></span> no asking</label>
+        <label class="switch" title="On a hard step the agent swaps in the 180B to think, then back to the fast model. Each swap pauses about 30 s."><input type="checkbox" id="aDeep"><span></span> deep (180B)</label>
         <span id="agentStatus" class="status"></span>
         <span class="actions"><button type="button" id="agentUndo" class="ghost" hidden>undo</button><button type="button" id="agentKill" class="danger" hidden>KILL</button><button id="agentGo">START</button></span>
       </div>

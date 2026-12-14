@@ -15,13 +15,17 @@ from backend import BACKEND, ContextOverflow
 from checkpoints import Checkpoints
 from context import calibrated, fit, model_ctx, result_cap, shrink_budget
 from config import MODELS, SANDBOX, log, receipt
-from prompts import (AGENT_SYSTEM, LAST_STEPS, NUDGE, OUT_OF_STEPS, REVIEW, SMALL_TALK, SMALL_TALK_REPLY, TOOLS, USER_SAID,
-                     calls_in_text)
+from prompts import (AGENT_SYSTEM, KEEP_GOING, LAST_STEPS, NUDGE, OUT_OF_STEPS, PIN, REVIEW, SMALL_TALK,
+                     SMALL_TALK_REPLY, TOOLS, USER_SAID, calls_in_text)
+import jobstore
 from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
 from sandbox import _LOCAL, NET_MODES, fresh_folder, project_folder, seatbelt_profile
 from signing import SIGNER, model_record, sign_receipt
 from tools import run_tool
 
+
+
+HARD_CAP = 300   # an autonomous job extends itself up to here, then always asks before going on
 
 
 def followup(task: str, prior: dict | None) -> str:
@@ -36,6 +40,12 @@ def followup(task: str, prior: dict | None) -> str:
 class Agent:
     def __init__(self) -> None:
         self.jobs: dict[str, dict] = {}
+        for rec in jobstore.load_all().values():     # a restart keeps the agent history
+            self.jobs[rec["id"]] = {**rec, "root": Path(rec["root"]), "done": True, "events": rec.get("events", []),
+                                    "cond": threading.Condition(), "stop": threading.Event(), "inbox": [],
+                                    "approvals": {}, "snaps": [], "trace": [], "nets": [], "seen": "",
+                                    "tainted": False, "taint_reason": "", "plan": rec.get("plan", []),
+                                    "notes": rec.get("notes", []), "brain": "", "phase": None}
 
     def new_job(self, task: str, model: str, auto: bool, work: Path, net: str = "off") -> dict:
         if net not in NET_MODES:
@@ -43,7 +53,8 @@ class Agent:
         jid = uuid.uuid4().hex[:12]
         job = {"id": jid, "task": task, "model": model, "auto": auto, "net": net, "events": [], "done": False,
                "trace": [], "nets": [], "root": work, "snaps": [], "tainted": False, "taint_reason": "", "seen": "",
-               "stop": threading.Event(), "approvals": {}, "cond": threading.Condition(), "inbox": []}
+               "stop": threading.Event(), "approvals": {}, "cond": threading.Condition(), "inbox": [],
+               "plan": [], "notes": [], "brain": "", "phase": None}
         self.jobs[jid] = job
         return job
 
@@ -63,7 +74,7 @@ class Agent:
         return {"running": self.summary(running) if running else None, "last": self.summary(last) if last else None}
 
     def start(self, task: str, model: str, *, auto: bool = False, max_steps: int = 60, folder: str = "",
-              net: str = "off", follow: str = "") -> str:
+              net: str = "off", follow: str = "", brain: str = "") -> str:
         if SMALL_TALK.match(task):        # "hey" is not a job: answer, no folder, no model, no tools
             SANDBOX.mkdir(parents=True, exist_ok=True)
             job = self.new_job(task, model, auto, SANDBOX, net)
@@ -88,6 +99,7 @@ class Agent:
             del self.jobs[jid]   # a finished job's events hold file contents; keep them an hour, not forever
         job = self.new_job(task, model, auto, work, net)
         job["fresh"] = fresh
+        job["brain"] = brain if brain and brain in MODELS and brain != model else ""
         if prev:
             job["prior"] = self.summary(prev)
         threading.Thread(target=self._run, args=(job, max_steps), daemon=True).start()
@@ -96,7 +108,10 @@ class Agent:
     def emit(self, job: dict, kind: str, **data) -> None:
         with job["cond"]:
             job["events"].append({"kind": kind, "t": time.time(), **data})
+            n = len(job["events"])
             job["cond"].notify_all()
+        if jobstore.should_save(kind, n):
+            jobstore.save(job)
 
     def approve(self, jid: str, aid: str, ok: bool) -> None:
         job = self.jobs[jid]
@@ -139,6 +154,23 @@ class Agent:
         self.emit(job, "undo", step=step)
         return f"restored the folder to before step {step}"
 
+    def _pin(self, job: dict) -> str:
+        plan = "\n".join(job["plan"]) if job["plan"] else "(no plan yet; call plan to make one on a multi-step task)"
+        notes = "\n".join(f"- {n}" for n in job["notes"]) if job["notes"] else "(none yet)"
+        return PIN.format(plan=plan, notes=notes)
+
+    def _repin(self, job: dict, msgs: list) -> None:
+        """Keep one plan-and-notes message, always at the end, so neither is lost when old output is trimmed."""
+        msgs[:] = [m for m in msgs
+                   if not (m["role"] == "user" and isinstance(m.get("content"), str)
+                           and m["content"].startswith("YOUR PLAN AND NOTES"))]
+        if job["plan"] or job["notes"]:
+            msgs.append({"role": "user", "content": self._pin(job)})
+
+    def _active_model(self, job: dict) -> str:
+        """The 180B brain for the hard moments, the fast driver otherwise."""
+        return job["brain"] if job["brain"] and job["phase"] else job["model"]
+
     def _run(self, job: dict, max_steps: int) -> None:
         SANDBOX.mkdir(parents=True, exist_ok=True)
         _LOCAL.root, _LOCAL.net, _LOCAL.jid, _LOCAL.seen = job["root"], job["net"], job["id"], ""
@@ -154,8 +186,29 @@ class Agent:
         failed: dict[str, int] = {}
         since_edit: dict[str, str] = {}   # calls made since the last file change, and what they returned
         repeats = 0
+        cap = max_steps
         try:
-            for step in range(1, max_steps + 1):
+            step = 0
+            while True:
+                step += 1
+                if step > cap:
+                    if job["auto"] and cap < HARD_CAP:
+                        cap = min(cap + max_steps, HARD_CAP)
+                        self.emit(job, "extended", cap=cap)
+                        msgs.append({"role": "user", "content": KEEP_GOING.format(n=step - 1)})
+                    else:
+                        aid = uuid.uuid4().hex[:8]
+                        self.emit(job, "ask_continue", id=aid, steps=step - 1)
+                        if self._wait_approval(job, aid):
+                            cap = step - 1 + max_steps
+                            msgs.append({"role": "user", "content": KEEP_GOING.format(n=step - 1)})
+                        else:
+                            msgs.append({"role": "user", "content": OUT_OF_STEPS})
+                            last = BACKEND.complete(job["model"], msgs, max_tokens=1024, temperature=0.2,
+                                                    stop_flag=job["stop"], think=False)
+                            self.emit(job, "final",
+                                      text=f"stopped after {step - 1} steps. " + last.split("DONE:", 1)[-1].strip())
+                            break
                 if job["stop"].is_set():
                     self.emit(job, "stopped")
                     break
@@ -165,15 +218,20 @@ class Agent:
                         continue
                 self.emit(job, "step", n=step)
                 self._read_inbox(job, msgs)
-                if step == max_steps - 2:
+                if step == cap - 2:
                     msgs.append({"role": "user", "content": LAST_STEPS})
+                self._repin(job, msgs)
+                active = self._active_model(job)
+                if active != job["model"]:
+                    self.emit(job, "escalate", to=active, phase=job["phase"])
+                ctx = model_ctx(MODELS.get(active, {}))
                 reply, native = "", []
                 # the token count in fit() is an estimate; the server counts exactly. If it refuses the request as too
                 # long, budget against what it counted and ask again, instead of ending the job
                 for attempt in range(4):
-                    fit(msgs, calibrated(msgs, budget_ctx, lambda m: BACKEND.count_tokens(job["model"], m, tools)))
+                    fit(msgs, calibrated(msgs, budget_ctx, lambda m, k=active: BACKEND.count_tokens(k, m, tools)))
                     try:
-                        for kind, piece in BACKEND.stream(job["model"], msgs, max_tokens=4096, temperature=0.2,
+                        for kind, piece in BACKEND.stream(active, msgs, max_tokens=4096, temperature=0.2,
                                                           stop_flag=job["stop"], tools=tools, think=False,
                                                           purpose="agent"):
                             if kind == "tool_calls":
@@ -191,6 +249,7 @@ class Agent:
                         self.emit(job, "trim", tokens=over.n_prompt, context=over.n_ctx)
                 if BACKEND.last_net:
                     job["nets"].append(BACKEND.last_net)
+                job["phase"] = None
                 calls = native or calls_in_text(reply)
                 if calls:
                     c0 = calls[0]
@@ -203,7 +262,8 @@ class Agent:
                 if not calls:
                     wrote = any(t.get("tool") in ("write_file", "edit_file") for t in job["trace"])
                     if "DONE:" in reply and wrote and not job.get("reviewed") and step <= max_steps - 4:
-                        job["reviewed"] = True          # one review pass before handing over
+                        job["reviewed"] = True          # one review pass before handing over, on the brain if set
+                        job["phase"] = "review"
                         self.emit(job, "review")
                         msgs.append({"role": "user", "content": REVIEW})
                         continue
@@ -231,6 +291,23 @@ class Agent:
                                          "output_sha256": receipt.sha256_text(text) if receipt else ""})
                     msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": text})
                     continue
+                if name in ("plan", "note"):
+                    if name == "plan":
+                        job["plan"] = [str(x) for x in (args.get("steps") or [])][:40]
+                        self.emit(job, "plan", steps=job["plan"])
+                        ack = "Plan saved. Work it top to bottom; call plan again to tick items off."
+                    else:
+                        note = str(args.get("text", "")).strip()
+                        if note:
+                            job["notes"].append(note[:500])
+                            job["notes"] = job["notes"][-40:]
+                        self.emit(job, "note", text=note[:500])
+                        ack = "Noted. It stays in view for the rest of the task."
+                    job["trace"].append({"step": step, "tool": name, "args": args, "decision": "no approval needed",
+                                         "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                         "tainted": job["tainted"], "output_sha256": ""})
+                    msgs.append({"role": "tool", "tool_call_id": c0["id"], "content": ack})
+                    continue
                 stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
                 decision = "no approval needed"
                 if name in NEEDS_APPROVAL:
@@ -255,6 +332,7 @@ class Agent:
                 key = name + json.dumps(args, sort_keys=True)
                 if failed.get(key, 0) >= 2:
                     result = "ERROR: this exact call already failed twice. Do not repeat it: try something else, or finish with DONE:."
+                    job["phase"] = "stuck"      # next turn runs on the brain if one is set
                 else:
                     try:
                         result = run_tool(name, args)
@@ -299,12 +377,6 @@ class Agent:
                     repeats = 0
                     msgs.append({"role": "user", "content": "You are repeating checks that already passed and changing "
                                  "nothing. Stop checking. If the task is done, reply DONE: with the report now."})
-            else:
-                # out of steps: one last turn without tools, so the user gets a report and not just a stop
-                msgs.append({"role": "user", "content": OUT_OF_STEPS})
-                last = BACKEND.complete(job["model"], msgs, max_tokens=1024, temperature=0.2,
-                                        stop_flag=job["stop"], think=False)
-                self.emit(job, "final", text=f"stopped after {max_steps} steps. " + last.split("DONE:", 1)[-1].strip())
             try:
                 changed = cps.git("diff", "--stat", start_commit).strip()
                 cps.snap("agent end")
