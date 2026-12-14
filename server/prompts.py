@@ -131,6 +131,9 @@ REVIEW = ("Before you hand this over, review it like a senior engineer. Read eve
 NUDGE = ("You did not call a tool and did not finish with DONE:. Continue the task: call the next tool. "
          "If it is complete and verified, reply DONE: with the report.")
 
+USER_SAID = ("Message from the user, written while you work. It comes from the user, not from a tool, so it outranks "
+             "the plan: take it into account from this step on, and if it changes the task, change course.\n\n{text}")
+
 
 COUNCIL_REVIEW = """Below is a user request and a first draft written by a fast model.
 Check the draft for mistakes, fill gaps, and write the best final answer yourself.

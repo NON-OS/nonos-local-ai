@@ -95,10 +95,17 @@ function taskCard(task, folder, net, isFollowUp) {
   return addCard("task", `<div class="lbl">${isFollowUp ? "FOLLOW-UP" : "TASK"} // <span class="where">${esc(home(folder) || "new folder")}</span>${net === "tor" ? " // INTERNET VIA TOR" : ""}</div><div>${esc(task)}</div>`);
 }
 
+const idlePlaceholder = $("#agentIn").placeholder;
 $("#agentForm").onsubmit = async (e) => {
   e.preventDefault();
   const task = $("#agentIn").value.trim();
-  if (!task || state.job) return;
+  if (!task) return;
+  if (state.job) {                       // a job is running: the message goes to it, read at its next step
+    const r = await api("/api/agent/say", { id: state.job, text: task });
+    if (r.error) return void addCard("error", esc(r.error));
+    $("#agentIn").value = "";
+    return;
+  }
   const folder = $("#aFolder").value.trim();
   const net = $("#aNet").value;
   localStorage.setItem("nl.folder", folder);
@@ -128,6 +135,8 @@ api("/api/agent/current").then((c) => {
 
 function watch(id, t0, folder) {
   state.job = state.lastJob = id;
+  $("#agentGo").textContent = "SEND";
+  $("#agentIn").placeholder = "Tell the running agent something: it reads it at its next step";
   $("#agentKill").hidden = false;
   $("#agentUndo").hidden = true;
   let card = null, thought = null, step = 0, action = "starting", tStep = t0, lastName = "", edits = 0, runs = 0;
@@ -217,6 +226,9 @@ function watch(id, t0, folder) {
         if (card && thought && !$("details", card)) card.remove();
         addCard("final", `<div class="lbl">DONE // ${clock((performance.now() - t0) / 1000)} // ${step} STEPS</div>${md(x.text)}`);
         break;
+      case "said":
+        addCard("task", `<div class="lbl">YOU, WHILE IT WORKS</div><div>${esc(x.text)}</div>`);
+        break;
       case "review":
         addCard("changes", `<div class="lbl">SELF-REVIEW</div>rereading everything it wrote against a senior engineer's checklist, then fixing and testing again`);
         action = "reviewing";
@@ -243,6 +255,8 @@ function watch(id, t0, folder) {
         es.close();
         clearInterval(ticker);
         state.job = null;
+        $("#agentGo").textContent = "START";
+        $("#agentIn").placeholder = idlePlaceholder;
         $("#agentKill").hidden = true;
         $("#agentUndo").hidden = edits + runs === 0;   // nothing changed, nothing to undo
         action = "finished";

@@ -171,6 +171,12 @@ class Handler(ChatRoutes, V1Routes, BaseHTTPRequestHandler):
             if path == "/api/agent/stop":
                 AGENT.jobs[body["id"]]["stop"].set()
                 return self._json({"ok": True})
+            if path == "/api/agent/say":
+                try:
+                    AGENT.say(body["id"], str(body.get("text", "")))
+                except (KeyError, ValueError) as e:
+                    return self._json({"error": str(e) if isinstance(e, ValueError) else "no such job"})
+                return self._json({"ok": True})
             if path == "/api/agent/approve":
                 AGENT.approve(body["id"], body["approval"], bool(body.get("ok")))
                 return self._json({"ok": True})

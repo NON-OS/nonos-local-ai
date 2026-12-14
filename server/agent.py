@@ -15,7 +15,8 @@ from backend import BACKEND, ContextOverflow
 from checkpoints import Checkpoints
 from context import calibrated, fit, model_ctx, result_cap, shrink_budget
 from config import MODELS, SANDBOX, log, receipt
-from prompts import AGENT_SYSTEM, LAST_STEPS, NUDGE, OUT_OF_STEPS, REVIEW, SMALL_TALK, SMALL_TALK_REPLY, TOOLS, calls_in_text
+from prompts import (AGENT_SYSTEM, LAST_STEPS, NUDGE, OUT_OF_STEPS, REVIEW, SMALL_TALK, SMALL_TALK_REPLY, TOOLS, USER_SAID,
+                     calls_in_text)
 from safety import MUTATING, NEEDS_APPROVAL, fence, injection_reason, is_tainting, needs_approval, redact
 from sandbox import _LOCAL, NET_MODES, fresh_folder, project_folder, seatbelt_profile
 from signing import SIGNER, model_record, sign_receipt
@@ -42,7 +43,7 @@ class Agent:
         jid = uuid.uuid4().hex[:12]
         job = {"id": jid, "task": task, "model": model, "auto": auto, "net": net, "events": [], "done": False,
                "trace": [], "nets": [], "root": work, "snaps": [], "tainted": False, "taint_reason": "", "seen": "",
-               "stop": threading.Event(), "approvals": {}, "cond": threading.Condition()}
+               "stop": threading.Event(), "approvals": {}, "cond": threading.Condition(), "inbox": []}
         self.jobs[jid] = job
         return job
 
@@ -102,6 +103,26 @@ class Agent:
             job["approvals"][aid] = ok
             job["cond"].notify_all()
 
+    def say(self, jid: str, text: str) -> None:
+        """A message from the user to a running job. The agent reads it at the start of its next step."""
+        job = self.jobs[jid]
+        text = text.strip()
+        if not text:
+            raise ValueError("empty message")
+        if job["done"]:
+            raise ValueError("this job has finished: start a follow-up instead")
+        with job["cond"]:
+            job["inbox"].append(text)
+        self.emit(job, "said", text=text)
+
+    def _read_inbox(self, job: dict, msgs: list) -> bool:
+        """Moves the user's messages into the conversation; True when there were any."""
+        with job["cond"]:
+            said, job["inbox"] = job["inbox"], []
+        for text in said:
+            msgs.append({"role": "user", "content": USER_SAID.format(text=text)})
+        return bool(said)
+
     def _wait_approval(self, job: dict, aid: str) -> bool:
         with job["cond"]:
             while aid not in job["approvals"] and not job["stop"].is_set():
@@ -142,6 +163,7 @@ class Agent:
                     if job["stop"].wait(rest):
                         continue
                 self.emit(job, "step", n=step)
+                self._read_inbox(job, msgs)
                 if step == max_steps - 2:
                     msgs.append({"role": "user", "content": LAST_STEPS})
                 reply, native = "", []
@@ -183,6 +205,8 @@ class Agent:
                         job["reviewed"] = True          # one review pass before handing over
                         self.emit(job, "review")
                         msgs.append({"role": "user", "content": REVIEW})
+                        continue
+                    if self._read_inbox(job, msgs):     # the user wrote while it was finishing: answer that first
                         continue
                     if "DONE:" in reply or nudges >= 3:
                         self.emit(job, "final", text=reply.split("DONE:", 1)[-1].strip() if "DONE:" in reply else reply)
