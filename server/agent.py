@@ -52,6 +52,7 @@ class Agent:
         final = next((e.get("text", "") for e in reversed(job["events"]) if e["kind"] == "final"), "")
         return {"id": job["id"], "task": job["task"], "folder": str(job["root"]), "net": job["net"],
                 "model": job["model"], "started": job["events"][0]["t"] if job["events"] else time.time(),
+                "ended": job["events"][-1]["t"] if job["events"] else time.time(),
                 "done": job["done"], "final": final}
 
     def current(self) -> dict:

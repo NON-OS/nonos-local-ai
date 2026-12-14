@@ -129,15 +129,20 @@ api("/api/agent/current").then((c) => {
     taskCard(j.task, j.folder, j.net, false);
     watch(j.id, performance.now() - (Date.now() / 1000 - j.started) * 1000, j.folder);
   } else if (c.last) {
-    offerFollowUp(c.last.id, c.last.folder);
+    const j = c.last;                     // reload must not lose the log: replay the finished job, then offer follow-up
+    taskCard(j.task, j.folder, j.net, false);
+    watch(j.id, performance.now() - (j.ended - j.started) * 1000, j.folder, false);
   }
 });
 
-function watch(id, t0, folder) {
-  state.job = state.lastJob = id;
-  $("#agentGo").textContent = "SEND";
-  $("#agentIn").placeholder = "Tell the running agent something: it reads it at its next step";
-  $("#agentKill").hidden = false;
+function watch(id, t0, folder, live = true) {
+  state.lastJob = id;
+  if (live) {
+    state.job = id;
+    $("#agentGo").textContent = "SEND";
+    $("#agentIn").placeholder = "Tell the running agent something: it reads it at its next step";
+    $("#agentKill").hidden = false;
+  }
   $("#agentUndo").hidden = true;
   let card = null, thought = null, step = 0, action = "starting", tStep = t0, lastName = "", edits = 0, runs = 0;
   const bar = $("#agentBar");

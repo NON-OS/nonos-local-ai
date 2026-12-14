@@ -55,7 +55,7 @@ class Say(unittest.TestCase):
 
     def test_a_message_while_finishing_is_answered_first(self):
         script = [("write_file", {"path": "a.txt", "content": "x"})]
-        job, seen = self.drive(script, {1: "also add a README"})
+        _, seen = self.drive(script, {1: "also add a README"})
         last = seen[-1]
         self.assertTrue(any("also add a README" in t for t in self.said(last)))
         self.assertGreater(len(seen), 2)              # it went on after the message instead of stopping at DONE
